@@ -11,15 +11,15 @@ import (
 // intersected with implemented adapter ports, never inferred from a spec or
 // installation alone. Host policy can further restrict the returned entries.
 type CatalogEntry struct {
-	ID              string              `json:"id"`
-	DisplayName     string              `json:"display_name"`
-	ShortBadge      string              `json:"short_badge,omitempty"`
-	InstallGuideURL string              `json:"install_guide_url,omitempty"`
-	AuthKind        spec.AuthKind       `json:"auth_kind"`
-	QuotaSource     spec.QuotaSource    `json:"quota_source"`
+	ID              string                `json:"id"`
+	DisplayName     string                `json:"display_name"`
+	ShortBadge      string                `json:"short_badge,omitempty"`
+	InstallGuideURL string                `json:"install_guide_url,omitempty"`
+	AuthKind        spec.AuthKind         `json:"auth_kind"`
+	QuotaSource     spec.QuotaSource      `json:"quota_source"`
 	ModelGroups     []spec.ModelGroupSpec `json:"model_groups,omitempty"`
-	Capabilities    model.Capabilities  `json:"capabilities"`
-	Execution       bool                `json:"execution"`
+	Capabilities    model.Capabilities    `json:"capabilities"`
+	Execution       bool                  `json:"execution"`
 }
 
 // Catalog exposes only explicitly registered adapters. allowed is mandatory:

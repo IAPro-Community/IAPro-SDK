@@ -23,7 +23,7 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | Pacote | Escopo |
 |---|---|
 | model / classifier / quota | Tipos, classificação de falhas e elegibilidade |
-| providers/spec | Contratos de seis CLIs e goldens; metadados de flags não são autorização de execução |
+| providers/spec | Contratos de sete CLIs e goldens; metadados de flags não são autorização de execução |
 | providers/parsers | Normalização de respostas Claude/Gemini/Codex já obtidas pelo host |
 | providers | Contratos de adapters, cache de quota com escopo de identidade, execução Codex/Gemini/Claude e transporte RPC Codex com launch autorizado |
 | runtime | Descoberta de binários e ambiente com isolamento de variáveis Windows |
@@ -33,7 +33,7 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | hud | DTOs e seleção de foco, sem probe |
 | cost | Resumo de evidências de custo e validação de orçamento consultiva |
 | lease | Coordenação por CAS/fencing; store em memória para testes, store durável a cargo do host |
-| ui/react | AI Control, ProviderCard, CostPanel e HUD read-only; pacote privado até revisão de release |
+| ui/react | AI Control, ProviderCard, CostPanel, HUD e ProviderManager controlado; pacote privado até revisão de release |
 
 `go test ./...`, `go vet ./...`. Não utilizar flags de bypass de aprovação extraídas dos contratos como política de execução. Autorização, leases, orçamento e segurança permanecem no host. Adapters completos, transações de handoff, integração dos consumidores e UI ainda são gates em aberto.
 
@@ -49,3 +49,7 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | Cursor | fixtures | não comprovado | pendente | pendente |
 
 A integração do Calango requer versão pinada com checksums, CI e revisão do host; não anunciar SDK estável nem ativar handoff automático até validar persistência, credenciais e efeitos reais. A migração do Nexus foi explicitamente adiada pelo mantenedor.
+
+### Provider Manager (candidate; not integrated)
+
+The lifecycle, policy-filtered catalog and verified execution/resume service use explicit host ports. See docs/ARCHITECTURE.md. No automatic provider activation, login, installer, credential migration or shared database is introduced. Independent review and consumer adoption are required before claiming feature parity.

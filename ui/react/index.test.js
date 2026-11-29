@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AIControl, HUD, ProviderCard } from "./index.js";
+import { AIControl, HUD, ProviderCard, ProviderManager } from "./index.js";
 
 const provider = {
   provider: "codex", profile: "a", health: "HEALTHY", availability: "AVAILABLE",
@@ -36,4 +36,20 @@ test("partial and estimated zero do not claim measured zero", () => {
   const html = renderToStaticMarkup(h(AIControl, { state, locale: "en-US" }));
   assert.match(html, /Measured cost<\/dt><dd>Unknown/);
   assert.match(html, /Estimated cost<\/dt><dd>\$1.00/);
+});
+
+test("provider manager exposes only explicit host-authorized capabilities and never acts on render", () => {
+  const catalog = [{ id: "fixture", display_name: "Fixture", can_create: true, capabilities: { login: true, logout: false } }];
+  const profiles = [{ id: "p", provider: "fixture", label: "Work", enabled: true, state: "UNVERIFIED",
+    revision: "9007199254740993", allowed_actions: ["LOGIN", "LOGOUT", "EDIT", "DISABLE"] }];
+  const calls = [];
+  const props = { catalog, profiles, onAction: (a) => calls.push(a) };
+  const html = renderToStaticMarkup(h(ProviderManager, props));
+  assert.match(html, /Add account/);
+  assert.match(html, /Sign in/);
+  assert.doesNotMatch(html, /Sign out/);
+  assert.equal(calls.length, 0);
+  assert.doesNotMatch(renderToStaticMarkup(h(ProviderManager, { ...props, available: false })), /Sign in|Add account/);
+  assert.doesNotMatch(renderToStaticMarkup(h(ProviderManager, { ...props, profiles: [{ ...profiles[0], revision: 1 }] })), /Sign in/);
+  assert.match(renderToStaticMarkup(h(ProviderManager, { ...props, pending: true })), /disabled=""/);
 });
