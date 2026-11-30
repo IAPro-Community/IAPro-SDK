@@ -87,3 +87,59 @@ export function HUD({ state, labels, locale }) {
     h(AIControl, { state, labels: l, locale }),
   );
 }
+
+// ProviderManager is a controlled UI. Its host owns authorization, forms,
+// confirmation, network calls, credentials, pending state and error feedback.
+// Rendering or discovery never triggers an action.
+export function ProviderManager({ catalog = [], profiles = [], labels, pending = false, onAction, available = true }) {
+  const l = {
+    manager: "Provider accounts", unavailable: "Provider catalog unavailable",
+    empty: "No provider accounts", create: "Add account", edit: "Edit",
+    enable: "Enable", disable: "Disable", login: "Sign in", logout: "Sign out",
+    refresh: "Refresh", unverified: "Unverified", signedOut: "Signed out",
+    authenticated: "Authenticated (last observed)", disabled: "Disabled",
+    ...labels,
+  };
+  const byID = new Map(catalog.map((entry) => [entry.id, entry]));
+  const blocked = pending || !available || typeof onAction !== "function";
+  const action = (kind, profile, provider) => () => {
+    if (blocked) return;
+    onAction(profile
+      ? { kind, provider: profile.provider, profile: profile.id, revision: profile.revision }
+      : { kind, provider });
+  };
+  const button = (kind, label, profile, provider) =>
+    h("button", { key: kind, type: "button", disabled: blocked, onClick: action(kind, profile, provider) }, label);
+  return h("section", { className: "iapro-provider-manager", "aria-label": l.manager, "aria-busy": pending },
+    h("h2", null, l.manager),
+    !available ? h("p", { role: "status" }, l.unavailable) : null,
+    h("div", { className: "iapro-provider-catalog" }, available ? catalog.filter((entry) => entry.can_create === true).map((entry) =>
+      h("article", { key: entry.id },
+        h("h3", null, entry.display_name || entry.id),
+        button("CREATE", l.create, null, entry.id))) : null),
+    profiles.length === 0 ? h("p", null, l.empty) : h("ul", null, profiles.map((profile) => {
+      const entry = byID.get(profile.provider);
+      const allowed = new Set(profile.allowed_actions || []);
+      // Revision is an opaque decimal string, never a JS number; large CAS
+      // generations must not lose precision in browser transports.
+      const actionable = available && entry && typeof profile.revision === "string" && /^[1-9][0-9]*$/.test(profile.revision);
+      const caps = entry?.capabilities || {};
+      const state = !profile.enabled ? l.disabled
+        : profile.state === "AUTHENTICATED" ? l.authenticated
+        : profile.state === "SIGNED_OUT" ? l.signedOut : l.unverified;
+      const actions = [];
+      if (actionable) {
+        if (allowed.has("EDIT")) actions.push(button("EDIT", l.edit, profile));
+        if (profile.enabled && allowed.has("DISABLE")) actions.push(button("DISABLE", l.disable, profile));
+        if (!profile.enabled && allowed.has("ENABLE")) actions.push(button("ENABLE", l.enable, profile));
+        if (profile.enabled && caps.login && allowed.has("LOGIN")) actions.push(button("LOGIN", l.login, profile));
+        if (caps.logout && allowed.has("LOGOUT")) actions.push(button("LOGOUT", l.logout, profile));
+        if (profile.enabled && allowed.has("REFRESH")) actions.push(button("REFRESH", l.refresh, profile));
+      }
+      return h("li", { key: JSON.stringify([profile.provider, profile.id]) },
+        h("h3", null, profile.label),
+        h("p", null, entry?.display_name || profile.provider, " · ", state),
+        h("div", { className: "iapro-profile-actions" }, actions));
+    })),
+  );
+}

@@ -78,15 +78,19 @@ func (r *Registry) Register(reg ProviderRegistration) error {
 	if id == "" {
 		return errors.New("provider id is required")
 	}
+	if reg.Spec.ID != "" && NormalizeID(reg.Spec.ID) != id {
+		return errors.New("provider spec and adapter identity differ")
+	}
 	reg.Spec.ID = id
+	reg.EnvHooks = append([]EnvHook(nil), reg.EnvHooks...)
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if err := r.specs.Register(reg.Spec); err != nil {
 		return err
 	}
 	stored, _ := r.specs.Get(id)
 	reg.Spec = stored
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if _, exists := r.entries[id]; !exists {
 		r.order = append(r.order, id)
 	}
@@ -116,7 +120,7 @@ func (r *Registry) Get(id string) (ProviderRegistration, bool) {
 	key := strings.ToLower(strings.TrimSpace(id))
 	r.mu.RLock()
 	entry, ok := r.entries[key]
-	r.mu.RUnlock()
+	defer r.mu.RUnlock()
 	if !ok {
 		return ProviderRegistration{}, false
 	}

@@ -53,3 +53,47 @@ export function ProviderCard(props: DisplayProps & { provider: HUDProvider }): R
 export function CostPanel(props: DisplayProps & { summary?: HUDCostSummary | null }): ReactElement;
 export function AIControl(props: DisplayProps & { state: HUDState }): ReactElement;
 export function HUD(props: DisplayProps & { state: HUDState }): ReactElement;
+
+export type ProfileActionKind = "CREATE" | "EDIT" | "ENABLE" | "DISABLE" | "LOGIN" | "LOGOUT" | "REFRESH";
+export type ProfileAction =
+  | { kind: "CREATE"; provider: string }
+  | { kind: Exclude<ProfileActionKind, "CREATE">; provider: string; profile: string; revision: string };
+export interface ProviderCatalogItem {
+  id: string;
+  display_name?: string;
+  can_create?: boolean;
+  capabilities?: { login?: boolean; logout?: boolean; usage?: boolean; resume?: boolean };
+}
+export interface ManagedProfile {
+  id: string;
+  provider: string;
+  label: string;
+  enabled: boolean;
+  state: "UNVERIFIED" | "SIGNED_OUT" | "AUTHENTICATED";
+  revision: string;
+  allowed_actions?: Exclude<ProfileActionKind, "CREATE">[];
+}
+export interface ProviderManagerLabels {
+  manager: string;
+  unavailable: string;
+  empty: string;
+  create: string;
+  edit: string;
+  enable: string;
+  disable: string;
+  login: string;
+  logout: string;
+  refresh: string;
+  unverified: string;
+  signedOut: string;
+  authenticated: string;
+  disabled: string;
+}
+export function ProviderManager(props: {
+  catalog?: ProviderCatalogItem[];
+  profiles?: ManagedProfile[];
+  labels?: Partial<ProviderManagerLabels>;
+  pending?: boolean;
+  available?: boolean;
+  onAction?: (action: ProfileAction) => void;
+}): ReactElement;
