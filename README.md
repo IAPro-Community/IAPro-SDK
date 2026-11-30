@@ -32,11 +32,13 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | coordination | Envelope, admissão idempotente, limites, lineage e resolução; host persiste sob transação |
 | capacity | Thresholds, projeção de observações por identidade e transições |
 | hud | DTOs e seleção de foco, sem probe |
-| cost | Resumo de evidências de custo e validação de orçamento consultiva |
-| lease | Coordenação por CAS/fencing; store em memória para testes, store durável a cargo do host |
+| cost | Projeção de evidência reportada/equivalente/inferida/desconhecida e validação de orçamento consultiva |
+| lease | Coordenação por CAS/fencing; stores em memória e em arquivo local; o host escolhe o opt-in e impõe o fence no ponto de efeito |
 | ui/react | AI Control, ProviderCard, CostPanel, HUD e ProviderManager controlado; pacote privado até revisão de release |
 
-`go test ./...`, `go vet ./...`. Não utilizar flags de bypass de aprovação extraídas dos contratos como política de execução. Autorização, leases, orçamento e segurança permanecem no host. Adapters completos, transações de handoff, integração dos consumidores e UI ainda são gates em aberto.
+`go test ./...`, `go vet ./...`. Não utilizar flags de bypass de aprovação extraídas dos contratos como política de execução. Autorização, reservas de orçamento e segurança permanecem no host. `lease.FileStore` é uma opção para processos do mesmo usuário no mesmo host e só coordena participantes que compartilham o diretório; não substitui a terminação do processo anterior, nem oferece fencing dentro do provider. Adapters completos, transações de handoff, integração dos consumidores e UI ainda são gates em aberto.
+
+`cost.ProjectEvidence` accepts host-owned observations. It keeps provider-reported, API-equivalent estimated, inferred, and unclassified amounts separate; missing cost and token values remain unknown (`nil`). It returns aggregate totals only: the host retains source rows and attribution, groups the ledger, and calls the projection for each scope. The SDK does not own the ledger, invoice interpretation, budget limits, anomaly policy, or atomic reservation.
 
 ## Matriz de evidência (não é certificação de produção)
 

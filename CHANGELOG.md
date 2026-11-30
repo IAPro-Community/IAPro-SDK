@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — durable optional lease store
+
+- Add `lease.FileStore` with OS-level process locking, atomic snapshot replacement, durable monotonic fencing generations, and salted account-key digests.
+- Keep the location and opt-in under host control. Guarantees are limited to participating processes of the same OS user on the same local host; lease expiry still requires host reconciliation and does not terminate a provider process.
+
+## Unreleased — cost evidence projection
+
+- Add a provider-neutral cost read-model projection with distinct reported, API-equivalent estimate, inferred, and unclassified amounts, plus nullable token and performance evidence.
+- Keep ledgers, attribution dimensions, billing interpretation, budgets, anomaly policy, and atomic reservations host-owned.
+
 ## Unreleased
 
 - Catálogo de modelos Codex tipado (`codex debug models`, `--bundled` por padrão) em `providers/parsers/codex` e `providers/codex`, com rejeição de payload vazio, slug duplicado ou entrada sem slug.
