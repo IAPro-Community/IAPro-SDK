@@ -9,3 +9,9 @@ import "os/exec"
 // behavior of the host's command; descendants are the host's responsibility
 // there.
 func configureProcessGroup(cmd *exec.Cmd) {}
+
+// armProcessGroup has nothing to arm on these platforms.
+func armProcessGroup(cmd *exec.Cmd) error { return nil }
+
+// releaseProcessGroup has no external handle to close on these platforms.
+func releaseProcessGroup(cmd *exec.Cmd) {}

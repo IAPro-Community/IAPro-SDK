@@ -23,3 +23,10 @@ func configureProcessGroup(cmd *exec.Cmd) {
 		return nil
 	}
 }
+
+// armProcessGroup has nothing to arm after Start: the process group is a
+// property of the creation attributes, set before the process exists.
+func armProcessGroup(cmd *exec.Cmd) error { return nil }
+
+// releaseProcessGroup has no external handle to close on POSIX.
+func releaseProcessGroup(cmd *exec.Cmd) {}

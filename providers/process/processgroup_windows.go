@@ -3,21 +3,21 @@
 package process
 
 import (
+	"errors"
+	"fmt"
 	"os/exec"
 	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
-// Windows API values used here. syscall exposes some of them; the ones it does
-// not are declared locally so this package keeps its zero third-party
-// dependency rule.
+// Windows API values and entry points used here. syscall exposes part of the
+// API; the remaining calls are declared through NewLazyDLL so this package
+// keeps its zero third-party dependency rule.
 const (
 	createSuspended     = 0x00000004
 	processSetQuota     = 0x0100
 	threadSuspendResume = 0x0002
-	infinite            = 0xFFFFFFFF
 )
 
 var (
@@ -42,175 +42,129 @@ type threadEntry32 struct {
 	Flags          uint32
 }
 
-// windowsJobs maps an in-flight CLI process to the job object that owns it. A
+// windowsJobs maps an in-flight command to the job object that owns it. A
 // process assigned to a job passes the job to every child it creates, so one
 // TerminateJobObject call kills the whole tree.
-var windowsJobs sync.Map // map[*exec.Cmd]*processJob
+var windowsJobs sync.Map // map[*exec.Cmd]syscall.Handle
 
-type processJob struct {
-	job      syscall.Handle
-	assigned chan struct{}
-	started  chan uint32
-	once     sync.Once
-
-	mu       sync.Mutex
-	canceled bool
-	closed   bool
-}
-
-// configureProcessGroup starts the CLI suspended and assigns it to a job
-// object. Starting suspended removes the race between CreateProcess and the
-// assignment: the CLI cannot spawn a child before it belongs to the job. A
-// watcher resumes the process after the assignment succeeds.
+// configureProcessGroup creates the job object and starts the CLI suspended,
+// so it cannot create a child before armProcessGroup assigns it to the job.
+//
+// The assignment itself must run after Cmd.Start, in the goroutine that
+// started the command: os/exec publishes cmd.Process inside Start, and a
+// goroutine that waited for that field would read it concurrently with the
+// write, which the race detector reports. The SDK owns Start, so it can arm
+// the job right after it instead of polling.
 func configureProcessGroup(cmd *exec.Cmd) {
+	handle, _, err := procCreateJobObject.Call(0, 0)
+	if handle == 0 {
+		// Keep the turn runnable: the CLI runs without a job object and a
+		// cancellation then kills only the direct child.
+		_ = err
+		return
+	}
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CreationFlags |= createSuspended
-	job, err := newJobObject()
-	if err != nil {
-		// Keep the run possible: cancellation then kills only the direct child.
-		return
-	}
-	pj := &processJob{job: job, assigned: make(chan struct{}), started: make(chan uint32, 1)}
-	windowsJobs.Store(cmd, pj)
+	windowsJobs.Store(cmd, syscall.Handle(handle))
 	cmd.Cancel = func() error {
-		pj.terminate()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+		killProcessGroup(cmd)
 		return nil
 	}
-	go pj.watch(cmd)
 }
 
-func newJobObject() (syscall.Handle, error) {
-	handle, _, err := procCreateJobObject.Call(0, 0)
-	if handle == 0 {
-		return 0, err
-	}
-	return syscall.Handle(handle), nil
-}
-
-// watch assigns the started process to the job and then resumes it. A failed
-// assignment kills the suspended process instead of leaving it hanging.
-func (j *processJob) watch(cmd *exec.Cmd) {
-	defer windowsJobs.Delete(cmd)
-	// Cmd.Start publishes the process; a failed launch never does.
-	deadline := time.Now().Add(30 * time.Second)
-	for cmd.Process == nil && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+// armProcessGroup assigns the started CLI to its job object and resumes it.
+// It runs in the same goroutine that called Cmd.Start, so cmd.Process is
+// already published and no other goroutine reads it.
+//
+// Failure is fail-closed: the suspended command is killed and the error is
+// returned, so a caller never leaves an unattached suspended process behind.
+func armProcessGroup(cmd *exec.Cmd) error {
+	value, ok := windowsJobs.Load(cmd)
+	if !ok {
+		return nil
 	}
 	if cmd.Process == nil {
-		j.close()
-		return
+		return errors.New("process: command was not started")
 	}
+	job := value.(syscall.Handle)
 	pid := uint32(cmd.Process.Pid)
-	// The pid is published for callers that need to observe descendants
-	// before cancellation (tests); it is buffered and never blocks.
-	j.started <- pid
-	proc, err := syscall.OpenProcess(processSetQuota|syscall.PROCESS_TERMINATE|syscall.SYNCHRONIZE, false, pid)
-	if err != nil {
+	fail := func(err error) error {
 		_ = cmd.Process.Kill()
-		j.close()
-		return
+		return err
+	}
+	proc, err := syscall.OpenProcess(
+		processSetQuota|syscall.PROCESS_TERMINATE|syscall.SYNCHRONIZE, false, pid)
+	if err != nil {
+		return fail(fmt.Errorf("process: open CLI for the job object: %w", err))
 	}
 	defer syscall.CloseHandle(proc)
-
-	if !j.isCanceled() {
-		if assigned, _, _ := procAssignProcessToJobObject.Call(uintptr(j.job), uintptr(proc)); assigned == 0 {
-			_ = cmd.Process.Kill()
-			j.close()
-			return
-		}
+	if assigned, _, callErr := procAssignProcessToJobObject.Call(uintptr(job), uintptr(proc)); assigned == 0 {
+		return fail(fmt.Errorf("process: assign CLI to the job object: %w", callErr))
 	}
-	if j.isCanceled() {
-		j.terminate()
+	if err := resumeProcess(pid); err != nil {
+		return fail(err)
+	}
+	return nil
+}
+
+// releaseProcessGroup closes the job object of a finished command. It runs
+// after Cmd.Wait, which already waited for the cancellation callback, so the
+// handle is not in use anymore.
+func releaseProcessGroup(cmd *exec.Cmd) {
+	value, ok := windowsJobs.LoadAndDelete(cmd)
+	if !ok {
+		return
+	}
+	_ = syscall.CloseHandle(value.(syscall.Handle))
+}
+
+// killProcessGroup terminates the job, which kills the CLI and every process
+// it spawned, and also kills the direct child. It runs from cmd.Cancel: the
+// goroutine that calls the callback is created inside Cmd.Start, after the
+// process is published, so reading cmd.Process here is ordered.
+func killProcessGroup(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if value, ok := windowsJobs.Load(cmd); ok {
+		_, _, _ = procTerminateJobObject.Call(uintptr(value.(syscall.Handle)), 1)
+	}
+	if cmd.Process != nil {
 		_ = cmd.Process.Kill()
-		j.close()
-		return
 	}
-	resumeProcess(pid)
-	j.settle()
-	_, _ = syscall.WaitForSingleObject(proc, infinite)
-	j.close()
-}
-
-func (j *processJob) isCanceled() bool {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.canceled
-}
-
-// terminate marks the job canceled and kills every process assigned to it. It
-// is safe before the assignment: the watcher terminates the job again once the
-// process belongs to it.
-func (j *processJob) terminate() {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.closed {
-		return
-	}
-	j.canceled = true
-	if j.job != 0 {
-		_, _, _ = procTerminateJobObject.Call(uintptr(j.job), 1)
-	}
-}
-
-func (j *processJob) settle() { j.once.Do(func() { close(j.assigned) }) }
-
-// waitStarted waits for the watcher to publish the process id. It exists for
-// the package's own tests: callers outside the package never need it.
-func waitStarted(cmd *exec.Cmd, timeout time.Duration) (uint32, bool) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if value, ok := windowsJobs.Load(cmd); ok {
-			select {
-			case pid := <-value.(*processJob).started:
-				return pid, true
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-		time.Sleep(time.Millisecond)
-	}
-	return 0, false
-}
-
-func (j *processJob) close() {
-	j.mu.Lock()
-	if j.closed {
-		j.mu.Unlock()
-		return
-	}
-	j.closed = true
-	job := j.job
-	j.job = 0
-	j.mu.Unlock()
-	if job != 0 {
-		_ = syscall.CloseHandle(job)
-	}
-	j.settle()
 }
 
 // resumeProcess resumes every thread of a process created with
 // CREATE_SUSPENDED. A freshly created process has only its primary thread.
-func resumeProcess(pid uint32) {
+func resumeProcess(pid uint32) error {
 	snapshot, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPTHREAD, 0)
 	if err != nil {
-		return
+		return fmt.Errorf("process: list CLI threads: %w", err)
 	}
 	defer syscall.CloseHandle(snapshot)
 	var entry threadEntry32
 	entry.Size = uint32(unsafe.Sizeof(entry))
+	resumed := 0
 	ok, _, _ := procThread32First.Call(uintptr(snapshot), uintptr(unsafe.Pointer(&entry)))
 	for ok != 0 {
 		if entry.OwnerProcessID == pid {
 			thread, _, _ := procOpenThread.Call(threadSuspendResume, 0, uintptr(entry.ThreadID))
 			if thread != 0 {
-				_, _, _ = procResumeThread.Call(thread)
+				// ResumeThread returns the previous suspend count, or
+				// (DWORD)-1 on failure; the API is 32-bit, so only the low
+				// word is meaningful.
+				if count, _, _ := procResumeThread.Call(thread); uint32(count) != 0xFFFFFFFF {
+					resumed++
+				}
 				_ = syscall.CloseHandle(syscall.Handle(thread))
 			}
 		}
 		ok, _, _ = procThread32Next.Call(uintptr(snapshot), uintptr(unsafe.Pointer(&entry)))
 	}
+	if resumed == 0 {
+		return errors.New("process: no CLI thread was resumed")
+	}
+	return nil
 }
