@@ -4,6 +4,9 @@
 
 - Catálogo de modelos Codex tipado (`codex debug models`, `--bundled` por padrão) em `providers/parsers/codex` e `providers/codex`, com rejeição de payload vazio, slug duplicado ou entrada sem slug.
 - Grupo de quota Codex vem de `spec.MustGet("codex").DefaultModelGroup()` em vez de literal fixo; `Spec.DefaultModelGroup` expõe o grupo primário declarado.
+- `providers/process.RunWithOptions` adiciona `Options.ProcessGroup` sem alterar `Run`: POSIX usa grupo de processos próprio e Windows usa job object, e o cancelamento encerra os descendentes do CLI. `Run` mantém o comportamento anterior.
+- `providers/conformance` centraliza o vocabulário de desfecho e `Evidence`, delegando o avanço de cadeia a `routing.CanAdvanceChain`, com helper de asserção para os testes de adaptador dos hosts.
+- `providers.UsageCounter` acumula contadores cumulativos de streaming de forma monotônica: evento duplicado ou fora de ordem não reduz tokens, e um lado ausente continua desconhecido.
 
 ## Unreleased
 

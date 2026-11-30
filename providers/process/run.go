@@ -40,7 +40,25 @@ var (
 
 // Run never retries or exposes raw diagnostics. The decoder must require a
 // successful terminal event; successful process exit is independently required.
+// It is RunWithOptions with the default options, so existing hosts keep the
+// exact behavior they already rely on.
 func Run(ctx context.Context, launch Launch, prompt string, decoder Decoder) (providers.RunResult, error) {
+	return RunWithOptions(ctx, launch, prompt, decoder, Options{})
+}
+
+// Options are the optional, host-selected process behaviors of one run. The
+// zero value keeps the historical behavior of Run.
+type Options struct {
+	// ProcessGroup starts the CLI in its own process group and makes
+	// cancellation kill the whole group: on POSIX through setpgid, on Windows
+	// through a job object. It also closes the race where a child is created
+	// before cleanup is armed. The host still owns the policy of when to
+	// cancel; this option only makes the cancellation reach descendants.
+	ProcessGroup bool
+}
+
+// RunWithOptions is Run with explicit process behaviors.
+func RunWithOptions(ctx context.Context, launch Launch, prompt string, decoder Decoder, opts Options) (providers.RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return providers.RunResult{}, errors.Join(ErrNotDispatched, err)
 	}
@@ -52,6 +70,9 @@ func Run(ctx context.Context, launch Launch, prompt string, decoder Decoder) (pr
 	cmd, err := launch(runCtx)
 	if err != nil || cmd == nil || cmd.Process != nil {
 		return providers.RunResult{}, errors.Join(ErrNotDispatched, ErrLaunch)
+	}
+	if opts.ProcessGroup {
+		configureProcessGroup(cmd)
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.Stdout = &cancelWriter{writer: decoder, cancel: cancel}
