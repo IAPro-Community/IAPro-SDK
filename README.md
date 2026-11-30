@@ -25,7 +25,8 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | model / classifier / quota | Tipos, classificação de falhas e elegibilidade |
 | providers/spec | Contratos de seis CLIs e goldens; metadados de flags não são autorização de execução |
 | providers/parsers | Normalização de respostas Claude/Gemini/Codex já obtidas pelo host |
-| providers | Contratos de adapters, cache de quota com escopo de identidade, execução Codex/Gemini/Claude e transporte RPC Codex com launch autorizado |
+| providers | Contratos de adapters, cache de quota com escopo de identidade, execução Codex/Gemini/Claude, contador monotônico de uso e transporte RPC Codex com launch autorizado |
+| providers/conformance | Vocabulário de desfecho e gate de cadeia compartilhado; asserções reutilizáveis pelos adapters dos hosts |
 | runtime | Descoberta de binários e ambiente com isolamento de variáveis Windows |
 | routing | Gate de fallback e transições de handoff; execução, CAS e evidência pertencem ao host |
 | coordination | Envelope, admissão idempotente, limites, lineage e resolução; host persiste sob transação |
