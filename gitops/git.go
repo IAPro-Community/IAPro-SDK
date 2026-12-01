@@ -1,0 +1,146 @@
+// Package gitops provides read-only Git primitives for authorized local workspaces.
+package gitops
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const maxOutput = 8 << 20
+
+var ErrUnavailable = errors.New("git observation unavailable")
+
+// CommandFactory must construct a context-bound Git command, never a shell.
+// The host authorizes the directory and owns process and environment policy.
+type CommandFactory func(context.Context, string, ...string) *exec.Cmd
+
+type Client struct{ Command CommandFactory }
+
+type Change struct {
+	Index        string `json:"index"`
+	Worktree     string `json:"worktree"`
+	Path         string `json:"path"`
+	OriginalPath string `json:"original_path,omitempty"`
+}
+
+type Worktree struct {
+	Path     string `json:"path"`
+	Head     string `json:"head"`
+	Branch   string `json:"branch"`
+	Detached bool   `json:"detached"`
+	Bare     bool   `json:"bare"`
+	Locked   bool   `json:"locked"`
+	Prunable bool   `json:"prunable"`
+}
+
+type limitedBuffer struct{ bytes.Buffer }
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if len(p) > maxOutput-b.Len() {
+		return 0, ErrUnavailable
+	}
+	return b.Buffer.Write(p)
+}
+
+func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	if !filepath.IsAbs(dir) || c.Command == nil {
+		return nil, ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := c.Command(ctx, "git", args...)
+	if cmd == nil {
+		return nil, ErrUnavailable
+	}
+	cmd.Dir = dir
+	cmd.WaitDelay = time.Second
+	var out limitedBuffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return nil, errors.Join(ErrUnavailable, ctx.Err())
+	}
+	return out.Bytes(), nil
+}
+
+// Status returns nil on failure; only an empty successful result is clean.
+func (c Client) Status(ctx context.Context, dir string) ([]Change, error) {
+	out, err := c.read(ctx, dir, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	return ParseStatus(out)
+}
+
+func ParseStatus(out []byte) ([]Change, error) {
+	result := make([]Change, 0)
+	if len(out) == 0 {
+		return result, nil
+	}
+	if out[len(out)-1] != 0 {
+		return nil, ErrUnavailable
+	}
+	fields := strings.Split(string(out[:len(out)-1]), "\x00")
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if len(f) < 4 || f[2] != ' ' || !strings.ContainsRune(" MADRCU?!T", rune(f[0])) || !strings.ContainsRune(" MADRCU?!T", rune(f[1])) {
+			return nil, ErrUnavailable
+		}
+		v := Change{Index: f[:1], Worktree: f[1:2], Path: f[3:]}
+		if strings.ContainsAny(f[:2], "RC") {
+			i++
+			if i >= len(fields) || fields[i] == "" {
+				return nil, ErrUnavailable
+			}
+			v.OriginalPath = fields[i]
+		}
+		result = append(result, v)
+	}
+	return result, nil
+}
+
+func (c Client) Worktrees(ctx context.Context, dir string) ([]Worktree, error) {
+	out, err := c.read(ctx, dir, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorktrees(out)
+}
+
+func ParseWorktrees(out []byte) ([]Worktree, error) {
+	if len(out) < 2 || out[len(out)-1] != 0 || out[len(out)-2] != 0 {
+		return nil, ErrUnavailable
+	}
+	result := make([]Worktree, 0)
+	for _, record := range strings.Split(string(out[:len(out)-2]), "\x00\x00") {
+		var v Worktree
+		for _, field := range strings.Split(record, "\x00") {
+			key, value, _ := strings.Cut(field, " ")
+			switch key {
+			case "worktree":
+				v.Path = value
+			case "HEAD":
+				v.Head = value
+			case "branch":
+				v.Branch = strings.TrimPrefix(value, "refs/heads/")
+			case "detached":
+				v.Detached = true
+			case "bare":
+				v.Bare = true
+			case "locked":
+				v.Locked = true
+			case "prunable":
+				v.Prunable = true
+			}
+		}
+		if v.Path == "" || (!v.Bare && v.Head == "") {
+			return nil, ErrUnavailable
+		}
+		result = append(result, v)
+	}
+	return result, nil
+}

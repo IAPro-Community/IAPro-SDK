@@ -1,0 +1,22 @@
+# Git & worktree infrastructure
+
+Status: first read-only slice; not a complete Git manager.
+
+The SDK owns reusable Git observations and future deterministic plans. Nexus and Calango retain workspace authorization, agent lifecycle, runtime coordination, user approvals, persistence, credentials and UI. No editor is in scope. No second orchestrator or required daemon.
+
+## Current API
+
+`gitops.Client` uses a host-supplied context-aware Git command factory. Only authorized absolute working directories may be passed. Status uses porcelain v1 NUL framing (including rename sources), worktree listing uses porcelain NUL framing, and errors must never be presented as clean. Output and execution time are bounded. No remote network requests, commits or branch mutations are implemented in this slice.
+
+The host must sanitize Git environment overrides, authorize filesystem identities including linked worktrees, hide subprocess windows when required and treat repository configuration as untrusted. The SDK does not sandbox a repository or confer authority to access a path.
+
+## Follow-up slices
+
+1. SDK: shared status/diff/history, branch refs and discovery; host-owned write leases and stale snapshot guards. Migrate existing host code only after parity.
+2. SDK: explicit, typed stage/unstage/commit, branch, worktree creation and safe removal, fetch and sync plans. Destructive or remote operations require host authorization, repository/worktree identity and revalidation.
+3. SDK: Smart Commit suggestions (message conventions, staged diff, semantic grouping, issue context), Smart Branch, Smart Sync, conflict preview, optional secret scanning. AI proposals are non-executable data; use existing model adapters via host gateway, no implicit dispatch or secret sharing.
+4. SDK: operation journal/recovery contracts, reusable recipe plans, remote PR/MR adapters. Hosts execute via existing orchestration, not a second workflow engine.
+5. Nexus: Git and worktree surfaces, agent review and mission links, control center and HUD events. Calango: equivalent host adapter and contextual UX; no duplicated Git engine.
+6. Exact-SHA CI, consumer pin/checksums, multiplatform and performance evidence. No claim of parity without integration tests. Read-only operations do not need an AI call.
+
+References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite and Orca. No third-party source incorporated.
