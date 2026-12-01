@@ -34,7 +34,7 @@ type HostIdentity struct {
 	token [32]byte
 }
 
-func (HostIdentity) String() string   { return "remoteconnect.HostIdentity[redacted]" }
+func (HostIdentity) String() string     { return "remoteconnect.HostIdentity[redacted]" }
 func (h HostIdentity) GoString() string { return h.String() }
 
 // PublicEnrollment includes the publisher credential digest, not the raw token.
