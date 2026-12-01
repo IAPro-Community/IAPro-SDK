@@ -14,29 +14,29 @@ import (
 )
 
 const (
-	Version = 1
-	MaxTTL = 20 * time.Minute
+	Version      = 1
+	MaxTTL       = 20 * time.Minute
 	MaxClockSkew = 30 * time.Second
 )
 
 var (
-	ErrIdentity = errors.New("invalid or untrusted host identity")
-	ErrEndpoint = errors.New("invalid quick tunnel endpoint")
+	ErrIdentity  = errors.New("invalid or untrusted host identity")
+	ErrEndpoint  = errors.New("invalid quick tunnel endpoint")
 	ErrFreshness = errors.New("invalid or expired endpoint lifetime")
 	ErrSignature = errors.New("invalid endpoint signature")
-	ErrSequence = errors.New("endpoint sequence must advance")
-	quickHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$`)
+	ErrSequence  = errors.New("endpoint sequence must advance")
+	quickHost    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$`)
 )
 
 // Endpoint is public discovery metadata. Never include session credentials.
 // Sequence must be persisted and allocated atomically by the host per identity.
 type Endpoint struct {
-	Version int `json:"version"`
-	HostID string `json:"host_id"`
-	URL string `json:"url"`
-	Sequence uint64 `json:"sequence"`
-	IssuedAt int64 `json:"issued_at"`
-	ExpiresAt int64 `json:"expires_at"`
+	Version   int    `json:"version"`
+	HostID    string `json:"host_id"`
+	URL       string `json:"url"`
+	Sequence  uint64 `json:"sequence"`
+	IssuedAt  int64  `json:"issued_at"`
+	ExpiresAt int64  `json:"expires_at"`
 	Signature string `json:"signature"`
 }
 
