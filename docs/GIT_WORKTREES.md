@@ -24,3 +24,7 @@ References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite a
 ## Second slice
 
 `PreviewStaged` returns a bounded staged-only patch and SHA-256 fingerprint bound to HEAD; it does not transmit data or authorize a write. Unborn HEAD and unresolved conflicts fail closed. `CreateWorktree` accepts an exact commit OID, new branch and absolute paths, and requires host admission around the effect. Checkout may run repository hooks or filters: the host must authorize trusted execution, resolve identities, serialize writers and reconcile uncertain failures. No consumer write route is enabled by this change. Never retry an uncertain mutation automatically. Removal, stage/unstage and commit execution remain pending.
+
+## Third slice — index operations
+
+`ApplyIndex` supports explicit literal-path stage/unstage and normal commit, bound to an observed branch ref, HEAD and staged fingerprint. Requires synchronous host admission, trusted hooks/filters, workspace exclusion and approved policy. Stage selects paths, not content snapshots; review staged output before separate commit approval. Detached/unborn HEAD, unresolved conflicts, sequencer states and stale plans fail closed. Commit preserves hooks/signing, verifies resulting tree, parent and branch, and reports ambiguous failures as uncertain. No automatic retry, push, force or history rewrite. Consumers must not expose mutation endpoints until their authorization/lease boundaries are implemented.
