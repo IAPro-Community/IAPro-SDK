@@ -1,0 +1,144 @@
+const MAX_BODY = 2048;
+const MAX_TTL = 1200;
+const MAX_SKEW = 30;
+const encoder = new TextEncoder();
+const fields = ["version", "host_id", "url", "sequence", "issued_at", "expires_at", "signature"];
+const quickURL = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
+const base64url = /^[A-Za-z0-9_-]+$/;
+
+function encode(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function decode(value, size) {
+  if (typeof value !== "string" || value.length !== Math.ceil(size * 8 / 6) || !base64url.test(value)) return null;
+  try {
+    const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0));
+    return bytes.length === size && encode(bytes) === value ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+async function digest(bytes) {
+  return encode(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+export function canonical(record) {
+  return encoder.encode(["iapro.remoteconnect.endpoint.v1", record.host_id, record.url, record.sequence,
+    record.issued_at, record.expires_at, ""].join("\n"));
+}
+
+export async function verifyRecord(record, publicKey, now) {
+  if (!record || typeof record !== "object" || Array.isArray(record) ||
+      Object.keys(record).length !== fields.length || !fields.every(k => Object.hasOwn(record, k))) return false;
+  if (record.version !== 1 || !decode(record.host_id, 32) || typeof record.url !== "string" ||
+      !quickURL.test(record.url) || new URL(record.url).origin !== record.url ||
+      !Number.isSafeInteger(record.sequence) || record.sequence <= 0 ||
+      !Number.isSafeInteger(record.issued_at) || record.issued_at <= 0 ||
+      !Number.isSafeInteger(record.expires_at) || record.issued_at > now + MAX_SKEW ||
+      record.issued_at < now - MAX_TTL || record.expires_at <= now ||
+      record.expires_at <= record.issued_at || record.expires_at - record.issued_at > MAX_TTL) return false;
+  const key = decode(publicKey, 32);
+  const signature = decode(record.signature, 64);
+  if (!key || !signature || await digest(key) !== record.host_id) return false;
+  try {
+    const imported = await crypto.subtle.importKey("raw", key, {name: "Ed25519"}, false, ["verify"]);
+    return await crypto.subtle.verify("Ed25519", imported, signature, canonical(record));
+  } catch {
+    return false;
+  }
+}
+
+async function tokenHash(request) {
+  const header = request.headers.get("Authorization") ?? "";
+  const raw = header.startsWith("Bearer ") ? decode(header.slice(7), 32) : null;
+  return raw ? digest(raw) : null;
+}
+
+async function boundedJSON(request) {
+  if (!request.body || request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") return null;
+  const length = request.headers.get("Content-Length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_BODY)) return null;
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(MAX_BODY);
+  let size = 0;
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      if (size + value.byteLength > MAX_BODY) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes.subarray(0, size)));
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function reply(status, body) {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"},
+  });
+}
+
+async function handle(request, env) {
+  const url = new URL(request.url);
+  if (url.search || url.hash) return reply(400, {error: "invalid_request"});
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== env.APP_ORIGIN) return reply(403, {error: "forbidden"});
+  const publish = request.method === "PUT" && url.pathname === "/v1/endpoint";
+  const match = request.method === "GET" && /^\/v1\/endpoint\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
+  if (!publish && !match) return reply(404, {error: "not_found"});
+
+  // Required binding, fail closed. Cloudflare's rate limiting is approximate;
+  // additional account-level abuse controls are required before public rollout.
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip || !env.LIMITER || !(await env.LIMITER.limit({key: "ip:" + ip})).success) return reply(429, {error: "rate_limited"});
+  const hash = await tokenHash(request);
+  if (!hash) return reply(401, {error: "unauthorized"});
+  if (!(await env.LIMITER.limit({key: "credential:" + hash})).success) return reply(429, {error: "rate_limited"});
+  const now = Math.floor(Date.now() / 1000);
+
+  if (publish) {
+    const host = await env.DB.prepare("SELECT host_id, public_key FROM hosts WHERE publisher_hash = ? AND enabled = 1").bind(hash).first();
+    if (!host) return reply(401, {error: "unauthorized"});
+    const record = await boundedJSON(request);
+    if (record?.host_id !== host.host_id || !await verifyRecord(record, host.public_key, now)) return reply(400, {error: "invalid_record"});
+    // Atomic high-water mark update. Recheck enrollment/enablement to prevent
+    // a concurrent revocation or key rotation from accepting an old grant.
+    const result = await env.DB.prepare(
+      "UPDATE hosts SET sequence = ?, expires_at = ?, endpoint_json = ? WHERE host_id = ? AND publisher_hash = ? AND public_key = ? AND enabled = 1 AND sequence < ?"
+    ).bind(record.sequence, record.expires_at, JSON.stringify(record), host.host_id, hash, host.public_key, record.sequence).run();
+    return result.meta.changes === 1 ? reply(204, null) : reply(409, {error: "stale_or_revoked"});
+  }
+
+  if (!decode(match[1], 32)) return reply(404, {error: "not_found"});
+  // Lookup and grant validation in one statement; use the primary database.
+  const row = await env.DB.prepare(
+    "SELECT h.endpoint_json, h.public_key FROM hosts h JOIN device_grants g ON g.host_id = h.host_id WHERE h.host_id = ? AND g.reader_hash = ? AND h.enabled = 1 AND g.enabled = 1 AND h.expires_at > ?"
+  ).bind(match[1], hash, now).first();
+  if (!row?.endpoint_json) return reply(404, {error: "not_found"});
+  const record = JSON.parse(row.endpoint_json);
+  if (record.host_id !== match[1] || !await verifyRecord(record, row.public_key, now)) return reply(404, {error: "not_found"});
+  return reply(200, record);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await handle(request, env);
+    } catch {
+      // Never return credentials, endpoints, SQL diagnostics or stack traces.
+      return reply(503, {error: "unavailable"});
+    }
+  },
+};
