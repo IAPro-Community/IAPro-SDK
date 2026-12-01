@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 )
 
@@ -17,9 +18,10 @@ func TestHostEnrollmentCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := true
+	var allowed atomic.Bool
+	allowed.Store(true)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowed || r.Method != http.MethodGet ||
+		if !allowed.Load() || r.Method != http.MethodGet ||
 			r.URL.Path != "/v1/enrollment/"+enrollment.HostID ||
 			r.Header.Get("Authorization") != "Bearer "+h.publisherToken() {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -35,7 +37,7 @@ func TestHostEnrollmentCheck(t *testing.T) {
 	if err := h.CheckEnrollment(ctx, client); err != nil {
 		t.Fatal(err)
 	}
-	allowed = false
+	allowed.Store(false)
 	if err := h.CheckEnrollment(ctx, client); err == nil {
 		t.Fatal("disabled enrollment accepted")
 	}
