@@ -3,6 +3,8 @@ const MAX_TTL = 1200;
 const MAX_SKEW = 30;
 const encoder = new TextEncoder();
 const fields = ["version", "host_id", "url", "sequence", "issued_at", "expires_at", "signature"];
+const grantFields = ["version", "host_id", "reader_hash", "action", "issued_at", "expires_at", "signature"];
+const MAX_GRANT_RECORDS = 256;
 const withdrawalFields = fields.filter(field => field !== "url");
 const quickURL = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
 const base64url = /^[A-Za-z0-9_-]+$/;
@@ -57,6 +59,50 @@ export async function verifyRecord(record, publicKey, now, withdrawal = false) {
   }
 }
 
+export function canonicalGrant(record) {
+  return encoder.encode(["iapro.remoteconnect.grant.v1", record.host_id, record.reader_hash,
+    record.action, record.issued_at, record.expires_at, ""].join("\n"));
+}
+
+export async function verifyGrant(record, publicKey, now) {
+  if (!record || typeof record !== "object" || Array.isArray(record) ||
+      Object.keys(record).length !== grantFields.length || !grantFields.every(k => Object.hasOwn(record, k)) ||
+      record.version !== 1 || !decode(record.host_id, 32) || !decode(record.reader_hash, 32) ||
+      !["allow", "revoke"].includes(record.action) ||
+      !Number.isSafeInteger(record.issued_at) || record.issued_at <= 0 ||
+      !Number.isSafeInteger(record.expires_at) || record.issued_at > now + MAX_SKEW ||
+      record.expires_at <= now || record.expires_at <= record.issued_at ||
+      record.expires_at - record.issued_at > 300) return false;
+  const key = decode(publicKey, 32);
+  const signature = decode(record.signature, 64);
+  if (!key || !signature || await digest(key) !== record.host_id) return false;
+  try {
+    const imported = await crypto.subtle.importKey("raw", key, {name: "Ed25519"}, false, ["verify"]);
+    return await crypto.subtle.verify("Ed25519", imported, signature, canonicalGrant(record));
+  } catch {
+    return false;
+  }
+}
+
+async function changeGrant(request, env, hash, now) {
+  const host = await env.DB.prepare("SELECT host_id, public_key FROM hosts WHERE publisher_hash = ? AND enabled = 1").bind(hash).first();
+  if (!host) return reply(401, {error: "unauthorized"});
+  const record = await boundedJSON(request);
+  if (record?.host_id !== host.host_id || record.reader_hash === hash ||
+      !await verifyGrant(record, host.public_key, now)) return reply(400, {error: "invalid_grant"});
+  const enabled = record.action === "allow" ? 1 : 0;
+  // Tombstones prevent delayed or replayed allow operations from restoring a grant.
+  // Cap includes tombstones; existing grants can always be revoked, even at cap.
+  // The host identity and publisher credential are rechecked inside the write.
+  await env.DB.prepare(
+    "INSERT INTO device_grants(host_id, reader_hash, enabled) SELECT h.host_id, ?, ? FROM hosts h WHERE h.host_id = ? AND h.publisher_hash = ? AND h.public_key = ? AND h.enabled = 1 AND (EXISTS (SELECT 1 FROM device_grants WHERE host_id = h.host_id AND reader_hash = ?) OR (SELECT COUNT(*) FROM device_grants WHERE host_id = h.host_id) < ?) ON CONFLICT(host_id, reader_hash) DO UPDATE SET enabled = 0 WHERE excluded.enabled = 0"
+  ).bind(record.reader_hash, enabled, host.host_id, hash, host.public_key, record.reader_hash, MAX_GRANT_RECORDS).run();
+  const row = await env.DB.prepare(
+    "SELECT g.enabled FROM device_grants g JOIN hosts h ON g.host_id = h.host_id WHERE g.host_id = ? AND g.reader_hash = ? AND h.publisher_hash = ? AND h.public_key = ? AND h.enabled = 1"
+  ).bind(host.host_id, record.reader_hash, hash, host.public_key).first();
+  return row?.enabled === enabled ? reply(204, null) : reply(409, {error: "grant_conflict"});
+}
+
 async function tokenHash(request) {
   const header = request.headers.get("Authorization") ?? "";
   const raw = header.startsWith("Bearer ") ? decode(header.slice(7), 32) : null;
@@ -104,8 +150,9 @@ async function handle(request, env) {
   if (origin && origin !== env.APP_ORIGIN) return reply(403, {error: "forbidden"});
   const publish = request.method === "PUT" && url.pathname === "/v1/endpoint";
   const withdraw = request.method === "POST" && url.pathname === "/v1/withdraw";
+  const grant = request.method === "POST" && url.pathname === "/v1/grants";
   const match = request.method === "GET" && /^\/v1\/endpoint\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
-  if (!publish && !withdraw && !match) return reply(404, {error: "not_found"});
+  if (!publish && !withdraw && !grant && !match) return reply(404, {error: "not_found"});
 
   // Required binding, fail closed. Cloudflare's rate limiting is approximate;
   // additional account-level abuse controls are required before public rollout.
@@ -115,6 +162,8 @@ async function handle(request, env) {
   if (!hash) return reply(401, {error: "unauthorized"});
   if (!(await env.LIMITER.limit({key: "credential:" + hash})).success) return reply(429, {error: "rate_limited"});
   const now = Math.floor(Date.now() / 1000);
+
+  if (grant) return changeGrant(request, env, hash, now);
 
   if (publish || withdraw) {
     const host = await env.DB.prepare("SELECT host_id, public_key FROM hosts WHERE publisher_hash = ? AND enabled = 1").bind(hash).first();
