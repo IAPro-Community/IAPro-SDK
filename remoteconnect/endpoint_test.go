@@ -51,11 +51,11 @@ func TestEndpointRejectsTampering(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Endpoint){
-		"URL": func(e *Endpoint) { e.URL = "https://evil.trycloudflare.com" },
-		"sequence": func(e *Endpoint) { e.Sequence++ },
-		"expiry": func(e *Endpoint) { e.ExpiresAt++ },
-		"host": func(e *Endpoint) { e.HostID = "other" },
-		"version": func(e *Endpoint) { e.Version++ },
+		"URL":       func(e *Endpoint) { e.URL = "https://evil.trycloudflare.com" },
+		"sequence":  func(e *Endpoint) { e.Sequence++ },
+		"expiry":    func(e *Endpoint) { e.ExpiresAt++ },
+		"host":      func(e *Endpoint) { e.HostID = "other" },
+		"version":   func(e *Endpoint) { e.Version++ },
 		"signature": func(e *Endpoint) { e.Signature = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
