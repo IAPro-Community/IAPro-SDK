@@ -1,33 +1,11 @@
 package gitops
 
-import "sync"
+import "github.com/IAPro-Community/IAPro-SDK/internal/admission"
 
-// runAdmittedEffect keeps mutation callbacks single-use and rejects missing
-// or late invocation. The host must invoke the callback synchronously while
-// holding authorization and exclusion; this guard does not establish a lease.
 func runAdmittedEffect(admit func(func() error) error, effect func() error) error {
-	var mu sync.Mutex
-	var entered, closed bool
-	var result error
-
-	err := admit(func() error {
-		mu.Lock()
-		defer mu.Unlock()
-		if entered || closed {
-			return ErrInvalidPlan
-		}
-		entered = true
-		result = effect()
-		return result
+	return admission.Run(ErrInvalidPlan, func(callback func(struct{}) error) error {
+		return admit(func() error { return callback(struct{}{}) })
+	}, func(struct{}) error {
+		return effect()
 	})
-	mu.Lock()
-	defer mu.Unlock()
-	closed = true
-	if err != nil {
-		return err
-	}
-	if !entered {
-		return ErrInvalidPlan
-	}
-	return result
 }
