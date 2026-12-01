@@ -151,8 +151,9 @@ async function handle(request, env) {
   const publish = request.method === "PUT" && url.pathname === "/v1/endpoint";
   const withdraw = request.method === "POST" && url.pathname === "/v1/withdraw";
   const grant = request.method === "POST" && url.pathname === "/v1/grants";
+  const enrollment = request.method === "GET" && /^\/v1\/enrollment\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
   const match = request.method === "GET" && /^\/v1\/endpoint\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
-  if (!publish && !withdraw && !grant && !match) return reply(404, {error: "not_found"});
+  if (!publish && !withdraw && !grant && !match && !enrollment) return reply(404, {error: "not_found"});
 
   // Required binding, fail closed. Cloudflare's rate limiting is approximate;
   // additional account-level abuse controls are required before public rollout.
@@ -162,6 +163,15 @@ async function handle(request, env) {
   if (!hash) return reply(401, {error: "unauthorized"});
   if (!(await env.LIMITER.limit({key: "credential:" + hash})).success) return reply(429, {error: "rate_limited"});
   const now = Math.floor(Date.now() / 1000);
+
+  if (enrollment) {
+    if (!decode(enrollment[1], 32)) return reply(401, {error: "unauthorized"});
+    const host = await env.DB.prepare("SELECT host_id, public_key FROM hosts WHERE host_id = ? AND publisher_hash = ? AND enabled = 1")
+      .bind(enrollment[1], hash).first();
+    const key = host && decode(host.public_key, 32);
+    return key && await digest(key) === host.host_id
+      ? reply(204, null) : reply(401, {error: "unauthorized"});
+  }
 
   if (grant) return changeGrant(request, env, hash, now);
 

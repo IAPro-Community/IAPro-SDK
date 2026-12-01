@@ -70,6 +70,13 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     const one = await record(1, "first");
     const two = await record(2, "second");
     const path = "/v1/endpoint/" + host;
+    const enrollment = "/v1/enrollment/" + host;
+    assert.equal((await call("GET", enrollment, publisher)).status, 204);
+    assert.equal((await call("GET", enrollment, reader)).status, 401);
+    assert.equal((await call("GET", enrollment, unauthorized)).status, 401);
+    assert.equal((await call("GET", "/v1/enrollment/" + await digest(unauthorized), publisher)).status, 401);
+    assert.equal(db.prepare("SELECT sequence FROM hosts WHERE host_id = ?").get(host).sequence, 0);
+
     assert.equal((await call("PUT", "/v1/endpoint", reader, one)).status, 401);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, one)).status, 204);
     assert.equal((await call("GET", path, unauthorized)).status, 404);
@@ -126,6 +133,7 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     assert.equal((await call("POST", "/v1/grants", publisher, await grant("allow", await digest(publisher)))).status, 400);
 
     db.prepare("UPDATE hosts SET enabled = 0 WHERE host_id = ?").run(host);
+    assert.equal((await call("GET", enrollment, publisher)).status, 401);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, await record(6, "fourth"))).status, 401);
     env.LIMITER = {limit: async () => ({success: false})};
     assert.equal((await call("GET", path, reader)).status, 429);
