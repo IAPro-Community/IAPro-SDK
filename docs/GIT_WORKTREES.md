@@ -28,3 +28,7 @@ References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite a
 ## Third slice — index operations
 
 `ApplyIndex` supports explicit literal-path stage/unstage and normal commit, bound to an observed branch ref, HEAD and staged fingerprint. Requires synchronous host admission, trusted hooks/filters, workspace exclusion and approved policy. Stage selects paths, not content snapshots; review staged output before separate commit approval. Detached/unborn HEAD, unresolved conflicts, sequencer states and stale plans fail closed. Commit preserves hooks/signing, verifies resulting tree, parent and branch, and reports ambiguous failures as uncertain. No automatic retry, push, force or history rewrite. Consumers must not expose mutation endpoints until their authorization/lease boundaries are implemented.
+
+## Conservative worktree cleanup
+
+`RemoveWorktree` requires host admission with no active users/agents, exact paths, observed HEAD and an authorized integration commit. It verifies linked non-primary registration, no lock/prunable/detached state, no operation in progress, no tracked/untracked/ignored changes and ancestry to the integration commit. No force/prune or branch deletion. Squash/rebase integrations without ancestry proof are refused; the host must provide a separately reviewed recovery workflow. The host remains responsible for filesystem identity and exclusion during the operation.
