@@ -17,6 +17,10 @@ Tracking: IAPro-SDK #24; Nexus pilot https://github.com/IAPro-Community/nexus/is
 - Registry enrollment binds a key to a principal and limits registrations. Registry verifies signatures and atomically updates the endpoint and monotonic high-water mark only on advance. Expiration or explicit offline must not reset that mark. Deletion/re-enrollment and rotation need explicit authorized handling; do not allow an unauthenticated caller to replace a key.
 - Resolve is authenticated and scoped to an approved host/device grant. A valid signed record is not an access grant; no anonymous directory or proxy.
 
+## Presence lifecycle
+
+Withdrawal wire format uses `iapro.remoteconnect.withdrawal.v1` followed by host ID, sequence, issued_at and expires_at, each terminated by LF. There is no URL field. The Registry clears the URL and advances the same high-water mark in a single atomic write. A delayed publication or old withdrawal cannot overwrite a newer generation. `Publisher.Run` requires a ready tunnel, an enrolled identity and a durable allocator; refreshes every 15 min and retries failures after 1 min; on cancellation it attempts a signed withdrawal in a bounded 15-second context. The host must cancel and wait before starting a replacement generation and enforce single ownership across processes. `SQLiteSequences` uses an existing host SQLite connection, explicit schema and new-key registration; it will not silently reset a missing counter. Real SQLite driver acceptance belongs in the host. A crashed host or network partition can leave presence stale until record expiration. This is not session revocation.
+
 ## Pilot integration gates
 
 1. Nexus keeps cloudflared process lifecycle and existing AuthManager. No auto-start or remote exposure without explicit host opt-in. Announce only a ready tunnel; refresh at most every 15 min with jitter (20 min TTL), update on URL rotation, and expire/withdraw on stop. Presence is last-known, not real-time proof of reachability.
