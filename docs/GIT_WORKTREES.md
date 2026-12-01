@@ -6,7 +6,7 @@ The SDK owns reusable Git observations and future deterministic plans. Nexus and
 
 ## Current API
 
-`gitops.Client` uses a host-supplied context-aware Git command factory. Only authorized absolute working directories may be passed. Status uses porcelain v1 NUL framing (including rename sources), worktree listing uses porcelain NUL framing, and errors must never be presented as clean. Output and execution time are bounded. No remote network requests, commits or branch mutations are implemented in this slice.
+`gitops.Client` uses a host-supplied context-aware Git command factory. Only authorized absolute working directories may be passed. Status uses porcelain v1 NUL framing (including rename sources), worktree listing uses porcelain NUL framing, and errors must never be presented as clean. Output and execution time are bounded. No remote network requests, commits or branch mutations are implemented in this slice. `SuggestStagedCommit` offers a conservative metadata-only Conventional Commits subject for staged files, without model calls. It does not claim semantic understanding or execute the suggestion.
 
 The host must sanitize Git environment overrides, authorize filesystem identities including linked worktrees, hide subprocess windows when required and treat repository configuration as untrusted. The SDK does not sandbox a repository or confer authority to access a path.
 

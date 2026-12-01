@@ -38,13 +38,13 @@ type Worktree struct {
 	Prunable bool   `json:"prunable"`
 }
 
-type limitedBuffer struct{ bytes.Buffer }
+type limitedBuffer struct{ buf bytes.Buffer }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if len(p) > maxOutput-b.Len() {
+	if len(p) > maxOutput-b.buf.Len() {
 		return 0, ErrUnavailable
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
 
 func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, error) {
@@ -64,7 +64,7 @@ func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, e
 	if err := cmd.Run(); err != nil {
 		return nil, errors.Join(ErrUnavailable, ctx.Err())
 	}
-	return out.Bytes(), nil
+	return out.buf.Bytes(), nil
 }
 
 // Status returns nil on failure; only an empty successful result is clean.
