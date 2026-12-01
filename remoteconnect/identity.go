@@ -19,8 +19,8 @@ var (
 const identityPayloadSize = 1 + ed25519.SeedSize + 32
 
 // IdentityVault is implemented by the host's OS-protected credential store.
-// Create must be atomic, create-only, and durable before success. Load must
-// distinguish absence from a locked store, denial, I/O error or corruption.
+// Create must be atomic, create-only, and durable before success. Load returns a caller-owned copy that may be cleared. Create must not
+// retain the supplied buffer. Load must distinguish absence from a locked store, denial, I/O error or corruption.
 // Never implement this port with plaintext SQLite, environment variables or logs.
 type IdentityVault interface {
 	Load(ctx context.Context) ([]byte, error)
@@ -34,8 +34,8 @@ type HostIdentity struct {
 	token [32]byte
 }
 
-func (h *HostIdentity) String() string   { return "remoteconnect.HostIdentity[redacted]" }
-func (h *HostIdentity) GoString() string { return h.String() }
+func (HostIdentity) String() string   { return "remoteconnect.HostIdentity[redacted]" }
+func (h HostIdentity) GoString() string { return h.String() }
 
 // PublicEnrollment includes the publisher credential digest, not the raw token.
 type PublicEnrollment struct {
@@ -136,6 +136,6 @@ func (h *HostIdentity) ChangeDiscoveryGrant(ctx context.Context, registry GrantR
 }
 
 // MarshalJSON rejects attempts to accidentally serialize secret identities.
-func (h *HostIdentity) MarshalJSON() ([]byte, error) {
+func (HostIdentity) MarshalJSON() ([]byte, error) {
 	return nil, fmt.Errorf("remote identity is not JSON serializable")
 }
