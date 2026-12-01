@@ -35,7 +35,7 @@ const DeviceGrantSchema = `CREATE TABLE IF NOT EXISTS remoteconnect_device_grant
 
 var (
 	ErrDeviceGrant = errors.New("invalid, unknown or revoked device grant")
-	deviceScope   = regexp.MustCompile(`^[a-z][a-z0-9_.:-]{0,63}$`)
+	deviceScope    = regexp.MustCompile(`^[a-z][a-z0-9_.:-]{0,63}$`)
 )
 
 // DeviceGrant contains public identification and a discovery credential digest,
