@@ -135,6 +135,28 @@ func (h *HostIdentity) ChangeDiscoveryGrant(ctx context.Context, registry GrantR
 	return h.changeGrant(ctx, registry, readerHash, action)
 }
 
+// CheckEnrollment confirms that the trusted Registry recognizes this
+// installation and publisher credential. It makes no presence or grant changes.
+// The caller must use an operator-approved Registry origin.
+func (h *HostIdentity) CheckEnrollment(ctx context.Context, registry *RegistryClient) error {
+	enrollment, err := h.Enrollment()
+	if err != nil {
+		return err
+	}
+	if registry == nil {
+		return ErrIdentityVault
+	}
+	resp, err := registry.request(ctx, "GET", "/v1/enrollment/"+enrollment.HostID, h.publisherToken(), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 204 {
+		return fmt.Errorf("registry enrollment status %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // MarshalJSON rejects attempts to accidentally serialize secret identities.
 func (HostIdentity) MarshalJSON() ([]byte, error) {
 	return nil, fmt.Errorf("remote identity is not JSON serializable")
