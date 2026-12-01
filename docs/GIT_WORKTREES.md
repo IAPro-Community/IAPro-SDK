@@ -20,3 +20,7 @@ The host must sanitize Git environment overrides, authorize filesystem identitie
 6. Exact-SHA CI, consumer pin/checksums, multiplatform and performance evidence. No claim of parity without integration tests. Read-only operations do not need an AI call.
 
 References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite and Orca. No third-party source incorporated.
+
+## Second slice
+
+`PreviewStaged` returns a bounded staged-only patch and SHA-256 fingerprint bound to HEAD; it does not transmit data or authorize a write. Unborn HEAD and unresolved conflicts fail closed. `CreateWorktree` accepts an exact commit OID, new branch and absolute paths, and requires host admission around the effect. Checkout may run repository hooks or filters: the host must authorize trusted execution, resolve identities, serialize writers and reconcile uncertain failures. No consumer write route is enabled by this change. Never retry an uncertain mutation automatically. Removal, stage/unstage and commit execution remain pending.

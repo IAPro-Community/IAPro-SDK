@@ -1,4 +1,4 @@
-// Package gitops provides read-only Git primitives for authorized local workspaces.
+// Package gitops provides Git primitives for authorized local workspaces.
 package gitops
 
 import (
@@ -13,7 +13,7 @@ import (
 
 const maxOutput = 8 << 20
 
-var ErrUnavailable = errors.New("git observation unavailable")
+var ErrUnavailable = errors.New("git operation unavailable")
 
 // CommandFactory must construct a context-bound Git command, never a shell.
 // The host authorizes the directory and owns process and environment policy.

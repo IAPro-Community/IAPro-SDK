@@ -18,13 +18,13 @@ func SuggestStagedCommit(changes []Change) (CommitDraft, bool) {
 	count := 0
 	allDocs, allTests := true, true
 	for _, change := range changes {
-		if change.Index == "" || change.Index == " " || change.Index == "?" || change.Index == "!" {
-			continue
-		}
-		// An unmerged path cannot be committed safely.
+		// Check conflicts before skipping unstaged paths.
 		if strings.Contains(change.Index+change.Worktree, "U") ||
 			change.Index+change.Worktree == "AA" || change.Index+change.Worktree == "DD" {
 			return CommitDraft{}, false
+		}
+		if change.Index == "" || change.Index == " " || change.Index == "?" || change.Index == "!" {
+			continue
 		}
 		count++
 		for _, name := range []string{change.Path, change.OriginalPath} {
