@@ -6,6 +6,7 @@ This is the discovery control plane, not a traffic proxy. It never grants access
 
 - PUT /v1/endpoint: authenticated publisher; signed record; atomic sequence advance; bounded expiry.
 - POST /v1/withdraw: signed offline record, distinct signing domain, same monotonic counter; atomically clears URL without losing the high-water mark.
+- POST /v1/grants: signed allow/revoke with authenticated publisher, independent reader digest and a five-minute operation expiry. Revocation retains a tombstone; a revoked digest cannot be reauthorized. A new pairing must use a new random token. Limit: 256 grant records per host, including revoked records; existing grants remain revocable at the limit. Administrative recovery/key rotation is required when the limit is exhausted.
 - GET /v1/endpoint/:host_id: distinct scoped reader credential; checks the grant, host enablement, expiry and signature.
 - D1 stores only public keys, hashes of distinct random 32-byte registry tokens, signed endpoint records and grants. No session token or private key.
 - Rate-limit binding required. It is approximate and per location, not a global spending cap. Evaluate account quotas, abuse controls and log redaction before deployment.
@@ -13,7 +14,7 @@ This is the discovery control plane, not a traffic proxy. It never grants access
 
 ## Scope and limitations
 
-Host and reader enrollment are currently administrative fixtures only. There is no anonymous enrollment API. Do not expose this service as a public onboarding flow yet. Automatic enrollment, durable sequence persistence, secure client credential storage, local owner approval, live-peer proof, revocation propagation, integration of offline withdrawal with host shutdown, and Nexus session restoration remain to be integrated. If a host crashes or cannot reach the Registry, stale presence is bounded by record expiry; this does not guarantee immediate offline status. A successful authenticated withdrawal clears discovery immediately. No E2EE claim.
+Host enrollment is currently administrative only. An enrolled host can manage signed reader grants; automatic local owner-confirmed pairing and secure distribution of reader credentials remain unimplemented. There is no anonymous enrollment API. Do not expose this service as a public onboarding flow yet. Automatic enrollment, durable sequence persistence, secure client credential storage, local owner approval, live-peer proof, revocation propagation, integration of offline withdrawal with host shutdown, and Nexus session restoration remain to be integrated. If a host crashes or cannot reach the Registry, stale presence is bounded by record expiry; this does not guarantee immediate offline status. A successful authenticated withdrawal clears discovery immediately. No E2EE claim.
 
 The official Nexus access workflow will replace manual Quick Tunnel URL sharing; the existing cloudflared transport remains internal. No experimental feature flag is planned. Enabling remote access and granting device permissions must still require explicit owner consent. Never silently start a public tunnel or grant controller rights.
 
