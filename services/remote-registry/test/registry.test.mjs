@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
-import worker, {canonical, canonicalWithdrawal, verifyRecord} from "../src/index.mjs";
+import worker, {canonical, canonicalWithdrawal, canonicalGrant, verifyRecord} from "../src/index.mjs";
 
 const encode = bytes => Buffer.from(bytes).toString("base64url");
 const digest = async bytes => encode(await crypto.subtle.digest("SHA-256", bytes));
@@ -97,6 +97,33 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     assert.equal((await call("PUT", "/v1/endpoint", publisher, next)).status, 204);
     assert.equal((await call("POST", "/v1/withdraw", publisher, offline)).status, 409);
     assert.deepEqual(await (await call("GET", path, reader)).json(), next);
+
+    const newReader = crypto.getRandomValues(new Uint8Array(32));
+    const newHash = await digest(newReader);
+    async function grant(action, readerHash = newHash) {
+      const now = Math.floor(Date.now() / 1000);
+      const g = {version: 1, host_id: host, reader_hash: readerHash, action,
+        issued_at: now, expires_at: now + 300};
+      g.signature = encode(await crypto.subtle.sign("Ed25519", keys.privateKey, canonicalGrant(g)));
+      return g;
+    }
+    const allow = await grant("allow");
+    const revoke = await grant("revoke");
+    assert.equal((await call("POST", "/v1/grants", reader, allow)).status, 401);
+    assert.equal((await call("POST", "/v1/grants", publisher, {...allow, action: "revoke"})).status, 400);
+    assert.equal((await call("GET", path, newReader)).status, 404);
+    assert.equal((await call("POST", "/v1/grants", publisher, allow)).status, 204);
+    assert.equal((await call("POST", "/v1/grants", publisher, allow)).status, 204);
+    assert.equal((await call("GET", path, newReader)).status, 200);
+    assert.equal((await call("POST", "/v1/grants", publisher, revoke)).status, 204);
+    assert.equal((await call("POST", "/v1/grants", publisher, allow)).status, 409);
+    assert.equal((await call("GET", path, newReader)).status, 404);
+    const delayedReader = crypto.getRandomValues(new Uint8Array(32));
+    const delayedHash = await digest(delayedReader);
+    const delayedAllow = await grant("allow", delayedHash);
+    assert.equal((await call("POST", "/v1/grants", publisher, await grant("revoke", delayedHash))).status, 204);
+    assert.equal((await call("POST", "/v1/grants", publisher, delayedAllow)).status, 409);
+    assert.equal((await call("POST", "/v1/grants", publisher, await grant("allow", await digest(publisher)))).status, 400);
 
     db.prepare("UPDATE hosts SET enabled = 0 WHERE host_id = ?").run(host);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, await record(6, "fourth"))).status, 401);
