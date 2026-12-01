@@ -97,6 +97,27 @@ func (c *RegistryClient) Publish(ctx context.Context, record Endpoint, key ed255
 	return nil
 }
 
+// Withdraw clears the advertised URL with a signed, higher-sequence record.
+// It must use the same durable sequence allocator as Publish.
+func (c *RegistryClient) Withdraw(ctx context.Context, record Withdrawal, key ed25519.PublicKey, token string) error {
+	if err := VerifyWithdrawal(record, key, time.Now()); err != nil {
+		return err
+	}
+	body, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	resp, err := c.request(ctx, http.MethodPost, "/v1/withdraw", token, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("registry withdraw status %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // Resolve validates an endpoint against the locally pinned public key and a
 // host-persisted lower bound on sequence. It does not authenticate the live
 // host or authorize session creation; clients must enforce those separately.

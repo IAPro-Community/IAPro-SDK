@@ -70,22 +70,26 @@ func (e Endpoint) canonical() []byte {
 }
 
 func (e Endpoint) validate(key ed25519.PublicKey, now time.Time) error {
-	id, err := HostID(key)
-	if err != nil || e.HostID != id || e.Version != Version {
-		return ErrIdentity
-	}
-	if err := ValidateQuickTunnelURL(e.URL); err != nil {
+	if err := validateEnvelope(e.Version, e.HostID, e.Sequence, e.IssuedAt, e.ExpiresAt, key, now); err != nil {
 		return err
+	}
+	return ValidateQuickTunnelURL(e.URL)
+}
+
+func validateEnvelope(version int, hostID string, sequence uint64, issuedAt, expiresAt int64, key ed25519.PublicKey, now time.Time) error {
+	id, err := HostID(key)
+	if err != nil || hostID != id || version != Version {
+		return ErrIdentity
 	}
 	// Use safe bounded comparisons before subtracting attacker-controlled integers.
 	n := now.Unix()
-	if e.IssuedAt <= 0 || e.IssuedAt > n+int64(MaxClockSkew/time.Second) ||
-		e.IssuedAt < n-int64(MaxTTL/time.Second) || e.ExpiresAt <= n ||
-		e.ExpiresAt <= e.IssuedAt || e.ExpiresAt-e.IssuedAt > int64(MaxTTL/time.Second) {
+	if issuedAt <= 0 || issuedAt > n+int64(MaxClockSkew/time.Second) ||
+		issuedAt < n-int64(MaxTTL/time.Second) || expiresAt <= n ||
+		expiresAt <= issuedAt || expiresAt-issuedAt > int64(MaxTTL/time.Second) {
 		return ErrFreshness
 	}
 	// JSON consumers must be able to represent sequences exactly.
-	if e.Sequence == 0 || e.Sequence > (1<<53)-1 {
+	if sequence == 0 || sequence > (1<<53)-1 {
 		return ErrSequence
 	}
 	return nil

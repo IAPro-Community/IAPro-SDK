@@ -3,6 +3,7 @@ const MAX_TTL = 1200;
 const MAX_SKEW = 30;
 const encoder = new TextEncoder();
 const fields = ["version", "host_id", "url", "sequence", "issued_at", "expires_at", "signature"];
+const withdrawalFields = fields.filter(field => field !== "url");
 const quickURL = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
 const base64url = /^[A-Za-z0-9_-]+$/;
 
@@ -29,11 +30,17 @@ export function canonical(record) {
     record.issued_at, record.expires_at, ""].join("\n"));
 }
 
-export async function verifyRecord(record, publicKey, now) {
+export function canonicalWithdrawal(record) {
+  return encoder.encode(["iapro.remoteconnect.withdrawal.v1", record.host_id, record.sequence,
+    record.issued_at, record.expires_at, ""].join("\n"));
+}
+
+export async function verifyRecord(record, publicKey, now, withdrawal = false) {
+  const expected = withdrawal ? withdrawalFields : fields;
   if (!record || typeof record !== "object" || Array.isArray(record) ||
-      Object.keys(record).length !== fields.length || !fields.every(k => Object.hasOwn(record, k))) return false;
-  if (record.version !== 1 || !decode(record.host_id, 32) || typeof record.url !== "string" ||
-      !quickURL.test(record.url) || new URL(record.url).origin !== record.url ||
+      Object.keys(record).length !== expected.length || !expected.every(k => Object.hasOwn(record, k))) return false;
+  if (record.version !== 1 || !decode(record.host_id, 32) || (!withdrawal && (typeof record.url !== "string" ||
+      !quickURL.test(record.url) || new URL(record.url).origin !== record.url)) ||
       !Number.isSafeInteger(record.sequence) || record.sequence <= 0 ||
       !Number.isSafeInteger(record.issued_at) || record.issued_at <= 0 ||
       !Number.isSafeInteger(record.expires_at) || record.issued_at > now + MAX_SKEW ||
@@ -44,7 +51,7 @@ export async function verifyRecord(record, publicKey, now) {
   if (!key || !signature || await digest(key) !== record.host_id) return false;
   try {
     const imported = await crypto.subtle.importKey("raw", key, {name: "Ed25519"}, false, ["verify"]);
-    return await crypto.subtle.verify("Ed25519", imported, signature, canonical(record));
+    return await crypto.subtle.verify("Ed25519", imported, signature, withdrawal ? canonicalWithdrawal(record) : canonical(record));
   } catch {
     return false;
   }
@@ -96,8 +103,9 @@ async function handle(request, env) {
   const origin = request.headers.get("Origin");
   if (origin && origin !== env.APP_ORIGIN) return reply(403, {error: "forbidden"});
   const publish = request.method === "PUT" && url.pathname === "/v1/endpoint";
+  const withdraw = request.method === "POST" && url.pathname === "/v1/withdraw";
   const match = request.method === "GET" && /^\/v1\/endpoint\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
-  if (!publish && !match) return reply(404, {error: "not_found"});
+  if (!publish && !withdraw && !match) return reply(404, {error: "not_found"});
 
   // Required binding, fail closed. Cloudflare's rate limiting is approximate;
   // additional account-level abuse controls are required before public rollout.
@@ -108,16 +116,16 @@ async function handle(request, env) {
   if (!(await env.LIMITER.limit({key: "credential:" + hash})).success) return reply(429, {error: "rate_limited"});
   const now = Math.floor(Date.now() / 1000);
 
-  if (publish) {
+  if (publish || withdraw) {
     const host = await env.DB.prepare("SELECT host_id, public_key FROM hosts WHERE publisher_hash = ? AND enabled = 1").bind(hash).first();
     if (!host) return reply(401, {error: "unauthorized"});
     const record = await boundedJSON(request);
-    if (record?.host_id !== host.host_id || !await verifyRecord(record, host.public_key, now)) return reply(400, {error: "invalid_record"});
+    if (record?.host_id !== host.host_id || !await verifyRecord(record, host.public_key, now, withdraw)) return reply(400, {error: "invalid_record"});
     // Atomic high-water mark update. Recheck enrollment/enablement to prevent
     // a concurrent revocation or key rotation from accepting an old grant.
     const result = await env.DB.prepare(
       "UPDATE hosts SET sequence = ?, expires_at = ?, endpoint_json = ? WHERE host_id = ? AND publisher_hash = ? AND public_key = ? AND enabled = 1 AND sequence < ?"
-    ).bind(record.sequence, record.expires_at, JSON.stringify(record), host.host_id, hash, host.public_key, record.sequence).run();
+    ).bind(record.sequence, withdraw ? 0 : record.expires_at, withdraw ? null : JSON.stringify(record), host.host_id, hash, host.public_key, record.sequence).run();
     return result.meta.changes === 1 ? reply(204, null) : reply(409, {error: "stale_or_revoked"});
   }
 

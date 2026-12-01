@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
-import worker, {canonical, verifyRecord} from "../src/index.mjs";
+import worker, {canonical, canonicalWithdrawal, verifyRecord} from "../src/index.mjs";
 
 const encode = bytes => Buffer.from(bytes).toString("base64url");
 const digest = async bytes => encode(await crypto.subtle.digest("SHA-256", bytes));
@@ -85,12 +85,21 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     db.prepare("UPDATE device_grants SET enabled = 0 WHERE host_id = ?").run(host);
     assert.equal((await call("GET", path, reader)).status, 404);
     db.prepare("UPDATE device_grants SET enabled = 1 WHERE host_id = ?").run(host);
-    db.prepare("UPDATE hosts SET expires_at = 0, endpoint_json = NULL WHERE host_id = ?").run(host);
+    const delayed = await record(3, "delayed");
+    const {url: ignored, signature: endpointSignature, ...offline} = await record(4, "second");
+    offline.signature = encode(await crypto.subtle.sign("Ed25519", keys.privateKey, canonicalWithdrawal(offline)));
+    assert.equal((await call("POST", "/v1/withdraw", reader, offline)).status, 401);
+    assert.equal((await call("POST", "/v1/withdraw", publisher, {...offline, signature: endpointSignature})).status, 400);
+    assert.equal((await call("POST", "/v1/withdraw", publisher, offline)).status, 204);
     assert.equal((await call("GET", path, reader)).status, 404);
-    assert.equal((await call("PUT", "/v1/endpoint", publisher, one)).status, 409);
+    assert.equal((await call("PUT", "/v1/endpoint", publisher, delayed)).status, 409);
+    const next = await record(5, "third");
+    assert.equal((await call("PUT", "/v1/endpoint", publisher, next)).status, 204);
+    assert.equal((await call("POST", "/v1/withdraw", publisher, offline)).status, 409);
+    assert.deepEqual(await (await call("GET", path, reader)).json(), next);
 
     db.prepare("UPDATE hosts SET enabled = 0 WHERE host_id = ?").run(host);
-    assert.equal((await call("PUT", "/v1/endpoint", publisher, await record(3, "third"))).status, 401);
+    assert.equal((await call("PUT", "/v1/endpoint", publisher, await record(6, "fourth"))).status, 401);
     env.LIMITER = {limit: async () => ({success: false})};
     assert.equal((await call("GET", path, reader)).status, 429);
   } finally {
