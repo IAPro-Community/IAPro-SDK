@@ -15,6 +15,8 @@ func TestDialAuthorizedResumeEndToEnd(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 	done := make(chan error, 1)
+	release := make(chan struct{})
+	defer close(release)
 	go func() {
 		session, err := f.gate.AcceptResume(ctx, a, f.binding)
 		if err == nil {
@@ -22,6 +24,14 @@ func TestDialAuthorizedResumeEndToEnd(t *testing.T) {
 			err = session.confirmAdmission()
 		}
 		done <- err
+		// Keep the admitted channel alive while the client finishes its
+		// acknowledgement read and clears the handshake deadline.
+		if err == nil {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
 	}()
 	conn, err := DialAuthorizedResume(ctx, b, ClientPeerConfig{
 		Endpoint: f.endpoint, HostKey: f.hostKey, Signer: f.deviceKey,
