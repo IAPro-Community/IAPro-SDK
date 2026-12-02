@@ -25,3 +25,5 @@ Additional extraction from Nexus source commit above:
 - providers/contract.go: provider-neutral host ports adapted from internal/core/provider/provider.go. No product runtime or credentials copied.
 
 Remote Connect QR renderer uses the independent npm dependency qrcode-generator 2.0.4 (MIT), pinned with npm integrity. https://www.npmjs.com/package/qrcode-generator/v/2.0.4. No Calango implementation copied. Preserve upstream license notices when bundling/distributing; release provenance and security review remain required.
+
+Launcher build uses esbuild 0.28.2 (MIT) as a development-only tool, pinned with npm integrity and platform package entries; metadata reconciled from the existing Calango dependency lock. No product source copied. The launcher bundle includes React, ReactDOM and scheduler license notices; runtime Go dependencies are unchanged.
