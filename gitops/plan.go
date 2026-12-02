@@ -87,7 +87,8 @@ type WorktreeCreatePlan struct {
 
 // WorktreeAdmission must authorize both paths, repository identity, branch,
 // trusted repository configuration (checkout can execute hooks/filters), and
-// serialize competing writers for the duration of effect. Never implement it
+// serialize competing writers for the duration of effect. The callback must be
+// synchronous and single-use. Never implement it
 // with an unconditional allow or expose this method directly to a remote client.
 type WorktreeAdmission func(context.Context, WorktreeCreatePlan, func() error) error
 
@@ -101,7 +102,9 @@ func (c Client) CreateWorktree(ctx context.Context, plan WorktreeCreatePlan, adm
 		strings.ContainsAny(plan.Branch, "\x00\r\n") {
 		return ErrInvalidPlan
 	}
-	return admit(ctx, plan, func() error {
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, plan, effect)
+	}, func() error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

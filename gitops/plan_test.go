@@ -62,13 +62,34 @@ func TestStagedPreviewAndCreateWorktree(t *testing.T) {
 	if _, err := os.Stat(dest); !os.IsNotExist(err) {
 		t.Fatal("denied operation created destination")
 	}
+	var late func() error
+	if err := client.CreateWorktree(ctx, plan, func(_ context.Context, _ WorktreeCreatePlan, effect func() error) error {
+		late = effect
+		return nil
+	}); !errors.Is(err, ErrInvalidPlan) {
+		t.Fatalf("admission without effect reported success: %v", err)
+	}
+	if err := late(); !errors.Is(err, ErrInvalidPlan) {
+		t.Fatalf("late invocation accepted: %v", err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("late invocation created destination")
+	}
 	admit := func(_ context.Context, got WorktreeCreatePlan, effect func() error) error {
 		if got != plan {
 			t.Fatal("wrong plan admitted")
 		}
 		return effect()
 	}
-	if err := client.CreateWorktree(ctx, plan, admit); err != nil {
+	if err := client.CreateWorktree(ctx, plan, func(_ context.Context, _ WorktreeCreatePlan, effect func() error) error {
+		if err := effect(); err != nil {
+			return err
+		}
+		if err := effect(); !errors.Is(err, ErrInvalidPlan) {
+			t.Fatalf("duplicate invocation: %v", err)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	trees, err := client.Worktrees(ctx, dir)

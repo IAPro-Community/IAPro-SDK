@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"sync/atomic"
 )
 
 // WorktreeRemovePlan removes a clean, integrated linked checkout only. The
@@ -26,22 +25,11 @@ func (c Client) RemoveWorktree(ctx context.Context, plan WorktreeRemovePlan, adm
 		!validOID(plan.ExpectedHead) || !validOID(plan.IntegrationCommit) {
 		return ErrInvalidPlan
 	}
-	var entered atomic.Bool
-	var result error
-	err := admit(ctx, plan, func() error {
-		if !entered.CompareAndSwap(false, true) {
-			return ErrInvalidPlan
-		}
-		result = c.removeWorktree(ctx, plan)
-		return result
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, plan, effect)
+	}, func() error {
+		return c.removeWorktree(ctx, plan)
 	})
-	if err != nil {
-		return err
-	}
-	if !entered.Load() {
-		return ErrInvalidPlan
-	}
-	return result
 }
 
 func (c Client) removeWorktree(ctx context.Context, plan WorktreeRemovePlan) error {

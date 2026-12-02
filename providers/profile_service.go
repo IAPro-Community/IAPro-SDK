@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/IAPro-Community/IAPro-SDK/internal/admission"
 )
 
 var (
@@ -209,7 +211,9 @@ func (s *ProfileService) mutate(ctx context.Context, ref ProfileRef, revision ui
 		return ProfileRecord{}, err
 	}
 	var out ProfileRecord
-	err := s.ports.WithExclusive(ctx, ref, func(locked context.Context) error {
+	err := admission.Run(ErrProfileDenied, func(callback func(context.Context) error) error {
+		return s.ports.WithExclusive(ctx, ref, callback)
+	}, func(locked context.Context) error {
 		if err := s.authorize(locked, ref, op); err != nil {
 			return err
 		}
