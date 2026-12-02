@@ -16,12 +16,16 @@
     "index.d.ts",
     "remote-connect.js",
     "remote-connect.d.ts",
+    "remote-controller.mjs",
+    "remote-controller.d.mts",
+    "remote-connect-context.js",
+    "remote-connect-context.d.ts",
     "LICENSE",
     "NOTICE"
   ],
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc --noEmit --strict --skipLibCheck --lib ES2022,DOM index.d.ts remote-connect.d.ts"
+    "typecheck": "tsc --noEmit --strict --skipLibCheck --lib ES2022,DOM index.d.ts remote-connect.d.ts remote-controller.d.mts remote-connect-context.d.ts"
   },
   "peerDependencies": {
     "react": "^18.2.0 || ^19.0.0"
