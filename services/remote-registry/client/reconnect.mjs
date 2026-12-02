@@ -4,7 +4,7 @@
 // on EVERY attempt; it must settle/terminate all effects on cancellation.
 export const MAX_RECONNECT_ATTEMPTS = 6;
 const retryable = new Set(["OFFLINE", "UNAVAILABLE"]);
-const terminal = new Set(["REVOKED", "UNAUTHORIZED", "UNSUPPORTED", "IDENTITY_LOST", "SECURITY_ERROR"]);
+const terminal = new Set(["REVOKED", "UNAUTHORIZED", "UNSUPPORTED", "IDENTITY_LOST", "SECURITY_ERROR", "NOT_DISCOVERABLE", "RATE_LIMITED"]);
 
 function sleep(ms, signal) {
   return new Promise(resolve => {
