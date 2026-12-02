@@ -182,7 +182,7 @@ type RemoteSession struct {
 }
 
 func (s *RemoteSession) Context() context.Context { return s.ctx }
-func (s *RemoteSession) Channel() net.Conn       { return s.channel }
+func (s *RemoteSession) Channel() net.Conn        { return s.channel }
 
 // WithAuthorized serializes a SHORT host-owned authorization/commit effect
 // with admission and revocation. The callback receives the immutable grant;
