@@ -1,7 +1,8 @@
 // SDK-only orchestration for a single trusted launcher runtime. No product
 // operations are available yet. ADMITTED is transport admission, not a
 // promise of a complete product session or an available workspace.
-import { newPeerNonce } from "./peer.mjs";
+import { newPeerNonce, verifyEndpoint } from "./peer.mjs";
+const token = value => typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value) && "AEIMQUYcgkosw048".includes(value[42]);
 import { createPairingSelector } from "./pairing-offer.mjs";
 import { createResumeSelector } from "./resume-selector.mjs";
 import { openBinaryWebSocket } from "./binary-socket.mjs";
@@ -51,10 +52,16 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime,
   async function pair(offer, { confirmed = false, signal, onCode } = {}) {
     if (confirmed !== true || typeof onCode !== "function" ||
         offer?.audience !== origin || !Number.isSafeInteger(offer.expiresAt) ||
-        offer.expiresAt <= now()) return result("PAIRING_REJECTED");
+        offer.expiresAt <= now() || offer.expiresAt - now() > 300 ||
+        offer.expiresAt > offer.endpoint?.expires_at || !token(offer.offerID) ||
+        !token(offer.secret) || offer.offerID === offer.secret ||
+        typeof offer.scope !== "string" || !/^[a-z][a-z0-9_.:-]{0,63}$/.test(offer.scope)) return result("PAIRING_REJECTED");
     const op = begin(signal);
     if (!op) return result(signal?.aborted ? "CANCELED" : "BUSY");
     try {
+      // Refuse malformed or expired metadata before creating a durable key.
+      try { await verifyEndpoint(offer.endpoint, offer.hostPublicKey, 0, now()); }
+      catch { return result("PAIRING_REJECTED"); }
       if (await store.load(offer.hostPublicKey)) return result("RECONCILIATION_REQUIRED");
       if (op.abort.signal.aborted) return result("CANCELED");
       const row = await store.create(offer.hostPublicKey);
@@ -113,5 +120,5 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime,
       if (op.admitted) finish(op);
       else op.cancel(); // keep the lock until the pending operation settles
     }
-  }, active() { return current?.admitted === true && runtime.active(current.id); }});
+  }, active() { return current?.admitted === true && !current.abort.signal.aborted && runtime.active(current.id); }});
 }
