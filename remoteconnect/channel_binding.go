@@ -19,7 +19,7 @@ var ErrChannelBinding = errors.New("remote TLS context binding failed")
 // was supplied by a peer. Pairing and resume must use distinct purposes.
 type ChannelContext struct {
 	PeerContext
-	Scope string
+	Scope string `json:"scope"`
 }
 
 // BindPeerTLS confirms the same application context on both sides of an
