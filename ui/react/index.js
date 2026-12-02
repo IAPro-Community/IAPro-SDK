@@ -150,3 +150,5 @@ export { createRemoteConnectController } from "./remote-controller.mjs";
 export { RemoteConnectProvider, useRemoteConnect } from "./remote-connect-context.js";
 
 export { RemotePairingQRCode } from "./remote-qr.js";
+
+export { RemoteConnectLauncher } from "./remote-launcher.js";
