@@ -123,3 +123,31 @@ func TestPeerTLSRejectsCanceledOrInvalidIdentity(t *testing.T) {
 		_ = b.Close()
 	}
 }
+
+func TestPeerCertificatePreludeBoundsAndPin(t *testing.T) {
+	pub, key := tlsFixtureKey(t)
+	other, _ := tlsFixtureKey(t)
+	now := time.Now()
+	cert, err := peerTLSCertificate(key, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire bytes.Buffer
+	if err := writePeerCertificate(&wire, cert.Certificate[0]); err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := readPeerCertificate(&wire)
+	if err != nil || wire.Len() != 0 || verifyPeerCertificate(leaf, pub, false, now) != nil {
+		t.Fatal("valid certificate prelude rejected")
+	}
+	if verifyPeerCertificate(leaf, other, false, now) == nil ||
+		verifyPeerCertificate(leaf, pub, true, now) == nil ||
+		verifyPeerCertificate(leaf, pub, false, now.Add(48*time.Hour)) == nil {
+		t.Fatal("wrong pin, role or expiry accepted")
+	}
+	for _, frame := range [][]byte{{}, {0, 0}, {0, 10, 1}, {0xff, 0xff}, {0, 1, 0}} {
+		if _, err := readPeerCertificate(bytes.NewReader(frame)); !errors.Is(err, ErrPeerTLS) {
+			t.Fatal("invalid prelude accepted")
+		}
+	}
+}
