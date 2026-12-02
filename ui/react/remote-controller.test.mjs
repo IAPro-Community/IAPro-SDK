@@ -64,3 +64,12 @@ test("pairing intents require exact identity and approval evidence", async () =>
   assert.equal(await c.dispatch({ kind: "APPROVE_PAIRING", pairing_id: "offer" }), true);
   assert.deepEqual(actions, [{ kind: "APPROVE_PAIRING", pairing_id: "offer" }]);
 });
+
+test("a subscriber disposing during the pending notification prevents the side effect", async () => {
+  let reads = 0;
+  const c = createRemoteConnectController({ read: async () => { reads++; return model(); }, execute: async () => {} });
+  c.subscribe(() => { if (c.getSnapshot().pending) c.dispose(); });
+  assert.equal(await c.refresh(), false);
+  assert.equal(reads, 0);
+  assert.equal(c.getSnapshot().pending, false);
+});
