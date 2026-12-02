@@ -56,3 +56,30 @@ jobs:
           cache: false
       - name: Run native remoteconnect suite
         run: go test -race -count=1 -timeout=3m ./remoteconnect
+  launcher-composition:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Temporary immutable sibling PR input until both reviewed PRs land.
+      # Do not deploy this output or fetch an unpinned branch at build time.
+      - uses: actions/checkout@v4
+        with:
+          ref: '7fb44866a32b6f53ef59a56c8201505e14027cc5'
+          path: .launcher-ui
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build shared React bundle
+        working-directory: .launcher-ui/ui/react
+        run: |
+          npm ci --ignore-scripts
+          npm run build:launcher
+      - name: Assemble isolated launcher fixture
+        run: |
+          printf '%s\n' '{"origin":"https://remoteconnect.test","productName":"SDK Fixture Connect","themeColor":"#334155"}' > "$RUNNER_TEMP/launcher-config.json"
+          node services/remote-registry/launcher/package-launcher.mjs "$RUNNER_TEMP/launcher-fixture" "$RUNNER_TEMP/launcher-config.json" .launcher-ui/ui/react/dist/launcher.js
+          node services/remote-registry/test/launcher-package-smoke.mjs "$RUNNER_TEMP/launcher-fixture"
