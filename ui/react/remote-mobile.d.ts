@@ -15,6 +15,7 @@ export interface MobileLauncherController {
   pair():Promise<void>;
   resume():Promise<void>;
   refresh():Promise<void>;
+  checkConnection():void;
   cancel():void;
   dispose():void;
 }
