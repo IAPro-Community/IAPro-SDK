@@ -36,3 +36,16 @@ jobs:
           node-version: '22'
       - name: Execute browser bridge conformance in Node Web Crypto
         run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/misc/wasm/go_js_wasm_exec" ./remoteconnect -run '^TestBrowser' -count=1 -timeout=2m
+  native-remoteconnect:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Run native remoteconnect suite
+        run: go test -race -count=1 -timeout=3m ./remoteconnect
