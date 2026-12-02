@@ -45,6 +45,7 @@ type SessionGate struct {
 	endpoint Endpoint
 	pending  map[*pendingChannel]struct{}
 	sessions map[*RemoteSession]struct{}
+	offers   map[string]pairingOfferState
 	closed   bool
 }
 
@@ -58,7 +59,7 @@ func NewSessionGate(identity *HostIdentity, store SessionGrantStore, audience st
 		return nil, ErrRemoteAdmission
 	}
 	return &SessionGate{identity: identity, hostKey: key, store: store, audience: audience,
-		endpoint: endpoint, pending: make(map[*pendingChannel]struct{}), sessions: make(map[*RemoteSession]struct{})}, nil
+		endpoint: endpoint, pending: make(map[*pendingChannel]struct{}), sessions: make(map[*RemoteSession]struct{}), offers: make(map[string]pairingOfferState)}, nil
 }
 
 // RefreshEndpoint advances discovery within the SAME live tunnel generation.
@@ -73,6 +74,7 @@ func (g *SessionGate) RefreshEndpoint(endpoint Endpoint) error {
 		return ErrRemoteAdmission
 	}
 	g.endpoint = endpoint
+	clear(g.offers)
 	return nil
 }
 
@@ -260,6 +262,7 @@ func (g *SessionGate) Revoke(ctx context.Context, deviceID string) (DeviceGrant,
 
 func (g *SessionGate) closeLocked() {
 	g.closed = true
+	clear(g.offers)
 	for p := range g.pending {
 		p.cancel()
 		_ = p.stream.Close()
