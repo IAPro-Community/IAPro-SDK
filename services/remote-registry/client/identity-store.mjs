@@ -1,6 +1,9 @@
 // Persistent browser identity for the stable launcher origin.
 // Never stores bearer session tokens, private key bytes or arbitrary URLs.
+// Discovery-only credentials are sealed independently under nonextractable keys.
 import { generateDeviceKey, hostIDFromPublicKey, verifyStoredDeviceKey, verifyEndpoint } from "./peer.mjs";
+
+import { createDiscoveryEnvelope, openDiscoveryEnvelope, validDiscoveryEnvelope } from "./discovery-credential.mjs";
 
 const DB_NAME = "iapro-remote-connect-v1";
 const STORE = "identities";
@@ -39,6 +42,7 @@ function assertRecord(row, hostID, hostPublicKey) {
       !Number.isSafeInteger(row.sequence) || row.sequence < 0 ||
       (row.sequence === 0 ? row.endpoint_signature !== null :
         typeof row.endpoint_signature !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(row.endpoint_signature)) ||
+      (row.discovery !== undefined && !validDiscoveryEnvelope(row.discovery)) ||
       row.private_key?.extractable !== false || row.private_key.type !== "private" ||
       row.private_key.algorithm?.name !== "Ed25519") throw fail();
 }
@@ -101,7 +105,71 @@ export class RemoteIdentityStore {
     if (row === undefined) return null;
     assertRecord(row, hostID, pinnedHostPublicKey);
     await verifyStoredDeviceKey(row.private_key, row.device_public_key);
-    return Object.freeze({ ...row });
+    // Do not expose the discovery credential envelope in general identity DTOs.
+    const { discovery: _discovery, ...identity } = row;
+    return Object.freeze(identity);
+  }
+
+  // Explicit pairing only. Persist the candidate reader token BEFORE sending
+  // its hash to the host. Concurrent tabs cannot replace an existing token.
+  // A lost pairing acknowledgement requires explicit reconciliation.
+  async prepareDiscovery(pinnedHostPublicKey, scope) {
+    const known = await this.load(pinnedHostPublicKey);
+    if (!known) throw fail();
+    const envelope = await createDiscoveryEnvelope(known.host_id, known.device_public_key, scope);
+    const tx = this.#transaction(true);
+    const done = completion(tx);
+    try {
+      const store = tx.objectStore(STORE);
+      const current = await requestResult(store.get(known.host_id));
+      assertRecord(current, known.host_id, pinnedHostPublicKey);
+      if (current.device_public_key !== known.device_public_key || current.discovery !== undefined) throw fail();
+      await requestResult(store.put({ ...current, discovery: envelope }));
+      await done;
+      return Object.freeze({ readerHash: envelope.hash, scope: envelope.scope });
+    } catch {
+      try { tx.abort(); } catch { /* already finished */ }
+      await done.catch(() => {});
+      throw fail();
+    }
+  }
+
+  // Trusted pairing controller only, after authenticated local approval ack.
+  // The ack is not proof of registry synchronization or session admission.
+  async confirmDiscoveryApproval(pinnedHostPublicKey, readerHash, scope) {
+    const known = await this.load(pinnedHostPublicKey);
+    if (!known) throw fail();
+    const tx = this.#transaction(true);
+    const done = completion(tx);
+    try {
+      const store = tx.objectStore(STORE);
+      const current = await requestResult(store.get(known.host_id));
+      assertRecord(current, known.host_id, pinnedHostPublicKey);
+      if (current.device_public_key !== known.device_public_key ||
+          !current.discovery || current.discovery.hash !== readerHash || current.discovery.scope !== scope) throw fail();
+      if (current.discovery.state !== "LOCAL_APPROVED") {
+        await requestResult(store.put({ ...current, discovery: { ...current.discovery, state: "LOCAL_APPROVED" } }));
+      }
+      await done;
+    } catch {
+      try { tx.abort(); } catch { /* already finished */ }
+      await done.catch(() => {});
+      throw fail();
+    }
+  }
+
+  // No raw token in the public result or React state. The callback must be
+  // the trusted same-origin discovery client, not a generic fetch adapter.
+  // A copied JS string cannot be reliably zeroized; never log or retain it.
+  async withDiscoveryCredential(pinnedHostPublicKey, use) {
+    if (typeof use !== "function") throw fail();
+    const known = await this.load(pinnedHostPublicKey);
+    if (!known) throw fail();
+    const current = await this.#read(known.host_id);
+    assertRecord(current, known.host_id, pinnedHostPublicKey);
+    if (current.device_public_key !== known.device_public_key) throw fail();
+    const reader = await openDiscoveryEnvelope(current.discovery, known.host_id, known.device_public_key);
+    return use(reader, current.discovery.scope);
   }
 
   // Verify outside the write transaction; then compare the current record in
