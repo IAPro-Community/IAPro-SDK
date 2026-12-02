@@ -52,7 +52,7 @@ export async function openBinaryWebSocket({
   }
 
   function onOpen() {
-    if (closed || socket.protocol !== PROTOCOL || socket.readyState !== 1) {
+    if (closed || socket.protocol !== PROTOCOL || socket.extensions !== "" || socket.readyState !== 1) {
       close();
       return;
     }
