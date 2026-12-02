@@ -5,7 +5,7 @@ import {createDiscoveryClient} from "./discovery.mjs";
 import {createBrowserPeerClient} from "./browser-peer.mjs";
 
 export async function createMobileLauncher({origin, fragment, store, loadRuntime,
-  now = () => Math.floor(Date.now()/1000), makePeer = createBrowserPeerClient}) {
+  now = () => Math.floor(Date.now()/1000), makePeer = createBrowserPeerClient, makeDiscovery = createDiscoveryClient}) {
   const listeners = new Set();
   let snapshot = Object.freeze({status:"READY", machines:Object.freeze([]), offer:null, code:null, selected:null, pending:false});
   let offer, peer, operation, disposed = false;
@@ -23,7 +23,7 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
     publish({machines,selected:machines.some(m=>m.id===snapshot.selected && m.enrollment==="LOCAL_APPROVED") ? snapshot.selected : null});
   }
   async function getPeer() {
-    if (!peer) peer = makePeer({origin,store,discovery:createDiscoveryClient({expectedOrigin:origin,identityStore:store}),runtime:await loadRuntime(),now});
+    if (!peer) peer = makePeer({origin,store,discovery:makeDiscovery({expectedOrigin:origin,identityStore:store}),runtime:await loadRuntime(),now});
     return peer;
   }
   async function run(work) {
@@ -63,7 +63,7 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
         const client=await getPeer();
         if(op.signal.aborted) {publish({status:"READY"});return;}
         const r=await client.pair(trustedOffer,{confirmed:true,signal:op.signal,
-          onCode:code=>publish({status:"AWAITING_APPROVAL",code})});
+          onCode:code=>{if (!op.signal.aborted && typeof code === "string" && /^[0-9]{6}$/.test(code)) publish({status:"AWAITING_APPROVAL",code});}});
         await reloadMachines();
         publish({status:op.signal.aborted && r.status !== "LOCAL_APPROVED" ? "RECONCILIATION_REQUIRED" : r.status,selected:r.status==="LOCAL_APPROVED"?trustedOffer.endpoint.host_id:null});
       });
