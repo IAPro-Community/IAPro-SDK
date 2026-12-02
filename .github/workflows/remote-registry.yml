@@ -1,0 +1,25 @@
+name: remote-registry
+on:
+  pull_request:
+    paths:
+      - 'services/remote-registry/**'
+      - 'remoteconnect/**'
+      - '.github/workflows/remote-registry.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/remote-registry/**'
+      - 'remoteconnect/**'
+      - '.github/workflows/remote-registry.yml'
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check services/remote-registry/src/index.mjs
+      - run: node --test services/remote-registry/test/*.test.mjs
