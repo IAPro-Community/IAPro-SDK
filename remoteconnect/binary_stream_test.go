@@ -104,24 +104,29 @@ func TestBinaryStreamCancelAndOversizedFrame(t *testing.T) {
 		a, b := binaryFixture()
 		s, err := OpenBinaryStream(ctx, a)
 		if err != nil {
-		cancel(); t.Fatal(err)
-	}
+			cancel()
+			t.Fatal(err)
+		}
 		if oversized {
 			select {
 			case b.out <- make([]byte, MaxBinaryFrame+1):
 			case <-time.After(time.Second):
-				cancel(); t.Fatal("frame not read")
+				cancel()
+				t.Fatal("frame not read")
 			}
-		} else { cancel() }
+		} else {
+			cancel()
+		}
 		select {
 		case <-s.Done():
 		case <-time.After(time.Second):
-			cancel(); t.Fatal("pumps did not settle")
+			cancel()
+			t.Fatal("pumps did not settle")
 		}
 		cancel()
 		if _, err := s.Read(make([]byte, 1)); err == nil {
-		t.Fatal("closed stream read succeeded")
-	}
+			t.Fatal("closed stream read succeeded")
+		}
 	}
 }
 
