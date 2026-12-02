@@ -61,3 +61,7 @@ Calango #43 / #65 require an approved transport decision (ADR 0005); this docume
 ### Security review note
 
 DPoP (RFC 9449, https://www.rfc-editor.org/rfc/rfc9449.html) sender-constrains OAuth tokens but does not itself authenticate HTTP request bodies or protect confidentiality against a TLS-terminating intermediary. It cannot be the sole mechanism for the stated active-relay threat model. A reviewed authenticated channel using standard protocols over the existing transport remains an explicit architecture/security gate; evaluate mature implementations and cross-platform interoperability rather than inventing a record-layer protocol. No session issuance or public activation is implied by UI completion.
+
+### Shared launcher shell
+
+`RemoteConnectLauncher` composes the controlled React components under `RemoteConnectProvider`. Branding and labels are consumer-controlled. Status refresh is an explicit action, stale pairing content is discarded unless its ID matches the current offer, and device management is a host-supplied display preference, never permission. The shell renders no product workspaces or privileged APIs. It is not yet an installable PWA: browser entrypoint, audited pairing/resume adapter, manifest, static-asset deployment, CSP and real mobile tests remain required. No Service Worker caches credentials or authenticated data. SDK #34 is developing the standard TLS 1.3 / WebSocket / WASM channel and remains a separate gate. No consumer or production deployment changes.
