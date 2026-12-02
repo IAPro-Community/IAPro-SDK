@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
-import {createPeerContext, signDeviceProof, generateDeviceKey, newPeerNonce} from "../client/peer.mjs";
+import {createPeerContext, signDeviceProof, generateDeviceKey, newPeerNonce, hostIDFromPublicKey, verifyStoredDeviceKey} from "../client/peer.mjs";
 
 // Public deterministic test-only keys. Never use this fixture for enrollment.
 const f = JSON.parse(readFileSync(new URL("../../../remoteconnect/testdata/peer_v1.json", import.meta.url), "utf8"));
@@ -37,4 +37,15 @@ test("device keys are non-exportable and structured-cloneable", async () => {
   const copy = structuredClone(device.privateKey);
   assert.equal(copy.extractable, false);
   assert.notEqual(newPeerNonce(), newPeerNonce());
+});
+
+
+test("stored identity key consistency and unsupported storage fail closed", async () => {
+  const {openRemoteIdentityStore} = await import("../client/identity-store.mjs");
+  assert.equal(await hostIDFromPublicKey(f.host_public), f.endpoint.host_id);
+  const first = await generateDeviceKey();
+  const second = await generateDeviceKey();
+  await verifyStoredDeviceKey(first.privateKey, first.publicKey);
+  await assert.rejects(verifyStoredDeviceKey(first.privateKey, second.publicKey));
+  await assert.rejects(openRemoteIdentityStore("https://connect.example.org"));
 });
