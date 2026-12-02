@@ -23,11 +23,12 @@ type DiscoveryLedger interface {
 // One instance per gate; the host explicitly starts Run, and cancels it
 // before replacing the gate. No automatic goroutine on construction.
 type DiscoveryReconciler struct {
-	gate     *SessionGate
-	ledger   DiscoveryLedger
-	registry GrantRegistry
-	busy     atomic.Bool
-	cursor   string
+	gate      *SessionGate
+	ledger    DiscoveryLedger
+	registry  GrantRegistry
+	busy      atomic.Bool
+	cursor    string
+	confirmed map[string]struct{}
 }
 
 func NewDiscoveryReconciler(gate *SessionGate, registry GrantRegistry) (*DiscoveryReconciler, error) {
@@ -38,12 +39,14 @@ func NewDiscoveryReconciler(gate *SessionGate, registry GrantRegistry) (*Discove
 	if !ok {
 		return nil, ErrDeviceGrant
 	}
-	return &DiscoveryReconciler{gate: gate, ledger: ledger, registry: registry}, nil
+	return &DiscoveryReconciler{gate: gate, ledger: ledger, registry: registry, confirmed: make(map[string]struct{})}, nil
 }
 
 // Step processes revocations FIRST, then at most eight active grants. The
 // cursor is deliberately in memory; restart repeats safe signed allows.
 // A failing allow advances the cursor so one device cannot starve the rest.
+// Successful allows are remembered for this gate lifetime to avoid repeated
+// registry writes. Restart reconciles again; local grants cap this cache.
 // No confirmation is inferred from a failed/ambiguous network response.
 func (r *DiscoveryReconciler) Step(ctx context.Context) error {
 	if ctx == nil || ctx.Err() != nil || !r.busy.CompareAndSwap(false, true) {
@@ -86,8 +89,13 @@ func (r *DiscoveryReconciler) step(ctx context.Context) error {
 			return ErrDeviceGrant
 		}
 		r.cursor = grant.DeviceID
+		if _, ok := r.confirmed[grant.DeviceID]; ok {
+			continue
+		}
 		if err := g.SyncDeviceDiscovery(run, r.registry, grant.DeviceID); err != nil {
 			failed = true
+		} else {
+			r.confirmed[grant.DeviceID] = struct{}{}
 		}
 	}
 	if len(page) < discoveryBatch {
