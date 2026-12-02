@@ -69,4 +69,5 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run typecheck
+      - run: npm run build:launcher
       - run: npm pack --dry-run
