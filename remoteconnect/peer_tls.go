@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	peerTLSProtocol         = "iapro-remoteconnect/1"
-	peerTLSHandshakeTimeout = 10 * time.Second
-	peerTLSName             = "remoteconnect.invalid"
+	peerTLSProtocol          = "iapro-remoteconnect/1"
+	peerTLSHandshakeTimeout  = 10 * time.Second
+	peerTLSName              = "remoteconnect.invalid"
 	maxPeerCertificateBytes = 2048
 )
 
