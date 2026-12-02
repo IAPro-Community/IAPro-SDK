@@ -19,7 +19,7 @@ async function rejects(fn, label) {
 
 button.addEventListener("click", async () => {
   // Never create synthetic identities on a real deployment origin.
-  if (location.origin !== "https://remoteconnect.test") {
+  if (location.protocol !== "https:" || location.hostname !== "remoteconnect.test") {
     result.textContent = "FAIL: use the isolated https://remoteconnect.test origin";
     return;
   }
@@ -42,6 +42,8 @@ button.addEventListener("click", async () => {
     b = await openRemoteIdentityStore(location.origin);
     check(await a.load(pin) === null, "new pin unexpectedly exists");
     const created = await a.create(pin);
+    check((await a.listMachines()).some(m => m.id === hostID && m.enrollment === "PENDING"), "pending identity not listed");
+    check(await a.resolveHostPin(hostID) === null, "pending pin exposed for resume");
     check(created.private_key.extractable === false, "extractable key");
     await rejects(() => b.create(pin), "duplicate identity accepted");
     const loaded = await b.load(pin);
@@ -52,6 +54,9 @@ button.addEventListener("click", async () => {
     await rejects(() => b.withDiscoveryCredential(pin, () => true), "pending credential usable");
     await rejects(() => a.confirmDiscoveryApproval(pin, prepared.readerHash, "full"), "scope mismatch accepted");
     await a.confirmDiscoveryApproval(pin, prepared.readerHash, "read");
+    const listed = (await b.listMachines()).find(m => m.id === hostID);
+    check(listed?.enrollment === "LOCAL_APPROVED" && Object.keys(listed).length === 2, "unsafe machine DTO");
+    check(await b.resolveHostPin(hostID) === pin, "approved pin not resolved");
     check((await b.load(pin)).discovery === undefined, "envelope exposed in identity model");
     const token = await b.withDiscoveryCredential(pin, (reader, scope) => {
       check(scope === "read" && reader.length === 43 && reader !== prepared.readerHash, "invalid discovery credential");
