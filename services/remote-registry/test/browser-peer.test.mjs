@@ -1,0 +1,50 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createBrowserPeerClient} from "../client/browser-peer.mjs";
+const f = JSON.parse(readFileSync(new URL("../../../remoteconnect/testdata/peer_v1.json", import.meta.url)));
+const origin = f.challenge.audience;
+function fixture() {
+  const calls = [];
+  let identity = null, live = false, approved = false;
+  const row = {host_public_key:f.host_public, device_public_key:f.device_public, private_key:{fixture:true}, sequence:f.endpoint.sequence};
+  const client = createBrowserPeerClient({origin, now:()=>f.endpoint.issued_at,
+    store:{
+      load: async()=>identity,
+      create: async()=>{calls.push("create"); identity=row; return row;},
+      acceptEndpoint: async(_,endpoint)=>endpoint,
+      prepareDiscovery: async()=>{calls.push("prepare");return {readerHash:"A".repeat(43),scope:"read"};},
+      confirmDiscoveryApproval: async()=>{calls.push("confirm");approved=true;},
+      withDiscoveryCredential: async(_,use)=>{if(!approved)throw Error("pending");return use("fixture-reader","read");},
+    },
+    discovery:{resolve:async()=>({status:"DISCOVERED",endpoint:f.endpoint})},
+    openSocket:async()=>({close(){calls.push("socket-close");}}),
+    runtime:{start:async input=>{
+      const selector=JSON.parse(input.selectorJSON);
+      calls.push(selector.purpose);
+      assert.ok(!input.selectorJSON.includes("fixture-secret"));
+      if(selector.purpose==="pair"){input.onCode("123456");return "LOCAL_APPROVED";}
+      live=true;return "ADMITTED";
+    },close(){live=false;},active(){return live;}},
+  });
+  const offer={audience:origin, hostPublicKey:f.host_public, scope:"read", expiresAt:f.endpoint.issued_at+300,
+    endpoint:f.endpoint, offerID:"B".repeat(42)+"A", secret:"fixture-secret"};
+  return {client,calls,offer};
+}
+test("requires explicit pairing; only local ack confirms the credential",async()=>{
+  const {client,calls,offer}=fixture();
+  assert.deepEqual(await client.pair(offer),{status:"PAIRING_REJECTED"});
+  assert.equal(calls.length,0);
+  assert.deepEqual(await client.pair(offer,{confirmed:true,onCode:code=>assert.equal(code,"123456")}),{status:"LOCAL_APPROVED"});
+  assert.deepEqual(calls.slice(0,4),["create","prepare","pair","confirm"]);
+  assert.deepEqual(await client.pair(offer,{confirmed:true,onCode:()=>{}}),{status:"RECONCILIATION_REQUIRED"});
+  assert.deepEqual(await client.resume(f.host_public),{status:"ADMITTED"});
+  assert.equal(client.active(),true);
+  assert.deepEqual(await client.resume(f.host_public),{status:"BUSY"});
+  client.close();assert.equal(client.active(),false);
+});
+test("missing identity never opens transport",async()=>{
+  const {client,calls}=fixture();
+  assert.deepEqual(await client.resume(f.host_public),{status:"IDENTITY_LOST"});
+  assert.deepEqual(calls,[]);
+});
