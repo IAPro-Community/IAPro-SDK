@@ -26,7 +26,7 @@ test("retry budget is bounded and never retries a terminal security outcome", as
   assert.equal(await loop.resume(), "EXHAUSTED");
   assert.equal(attempts, MAX_RECONNECT_ATTEMPTS);
   assert.deepEqual(delays, [500, 1000, 2000, 4000, 8000]);
-  for (const result of ["REVOKED", "UNAUTHORIZED", "UNSUPPORTED", "IDENTITY_LOST", "SECURITY_ERROR", "UNKNOWN"]) {
+  for (const result of ["REVOKED", "UNAUTHORIZED", "UNSUPPORTED", "IDENTITY_LOST", "SECURITY_ERROR", "NOT_DISCOVERABLE", "RATE_LIMITED", "UNKNOWN"]) {
     let calls = 0;
     const next = createReconnectLoop({ attempt: async () => { calls++; return result; }, wait: async () => assert.fail("terminal retry") });
     assert.equal(await next.resume(), result === "UNKNOWN" ? "FAILED" : result);
