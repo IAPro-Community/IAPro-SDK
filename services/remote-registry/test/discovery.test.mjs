@@ -76,3 +76,25 @@ test("no credential request after lost identity or cancellation; verification fa
   const failed = make({ request: async () => { throw Error("synthetic transport error"); } });
   assert.deepEqual(await failed.client.resolve(pin, reader), { status: "FAILED" });
 });
+
+test("stored discovery only uses a credential supplied by the approved identity store", async () => {
+  let approved = false;
+  const { client, calls } = make({ identityStore: {
+    load: async key => ({ host_id: host, host_public_key: key }),
+    acceptEndpoint: async (_, record) => record,
+    withDiscoveryCredential: async (key, use) => {
+      assert.equal(key, pin);
+      if (!approved) throw new Error("pending");
+      return use(reader, "read");
+    },
+  } });
+  assert.deepEqual(await client.resolveStored(pin), { status: "SECURITY_ERROR" });
+  assert.equal(calls.length, 0);
+  approved = true;
+  assert.deepEqual(await client.resolveStored(pin), { status: "DISCOVERED", endpoint: fixture });
+  assert.equal(calls[0].options.headers.Authorization, "Bearer " + reader);
+  const abort = new AbortController();
+  abort.abort();
+  assert.deepEqual(await client.resolveStored(pin, abort.signal), { status: "CANCELED" });
+  assert.equal(calls.length, 1);
+});
