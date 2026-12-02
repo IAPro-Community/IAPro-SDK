@@ -27,3 +27,9 @@ Node 22.13+: node --test services/remote-registry/test/*.test.mjs from repositor
 wrangler.example.toml is a template, not a deployed configuration. The database id is deliberately invalid; workers.dev and preview URLs are disabled. A unique rate-limit namespace and account owner approval are required. Proposed public launcher origin: https://connect.nexus.iapro.club; not provisioned by this PR. Do not enable a paid service or expose the current incomplete enrollment flow. Validate the free-tier limits on the target account before launch.
 
 Tracking: SDK #24; Nexus https://github.com/IAPro-Community/nexus/issues/246. Calango adoption is a separate later phase.
+
+## Peer possession primitive (candidate)
+
+The shared Go SDK provides `PeerChallenges`, `NewPeerContext`, `VerifyHostChallenge` and `SignDeviceProof`. The host issues a signed challenge from its current verified endpoint; the client verifies with its independently pinned host key and expected context before signing the transcript. The transcript binds the product audience, host and device IDs, canonical tunnel URL, endpoint sequence, pairing/resume purpose, independent client and host nonces and a maximum 60-second lifetime. A bounded process-local store consumes a verified challenge atomically once; restart discards pending challenges. No challenge is a session or discovery credential.
+
+Host integration must enforce one authoritative runtime, request throttling, local owner consent or active device grant, secure key storage, and current tunnel generation. Session admission must recheck role and revocation atomically. A cryptographic transcript alone does not prevent an active relay; never issue a transferable bearer session based on proof alone. Browser interoperability, secure channel/session binding, persistent pairing and live E2E are required before public activation. No changes to registry API or schema in this slice.
