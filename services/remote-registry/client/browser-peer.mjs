@@ -7,12 +7,13 @@ import { createPairingSelector } from "./pairing-offer.mjs";
 import { createResumeSelector } from "./resume-selector.mjs";
 import { openBinaryWebSocket } from "./binary-socket.mjs";
 
-export function createBrowserPeerClient({ origin, store, discovery, runtime,
+export function createBrowserPeerClient({ origin, store, discovery, runtime, loadRuntime,
   openSocket = openBinaryWebSocket, now = () => Math.floor(Date.now() / 1000) }) {
   if (typeof origin !== "string" || !origin.startsWith("https://") ||
       new URL(origin).origin !== origin || !store || !discovery ||
-      typeof runtime?.start !== "function" || typeof runtime.close !== "function" ||
-      typeof runtime.active !== "function") throw Error("invalid launcher configuration");
+      (typeof loadRuntime !== "function" && !validRuntime(runtime))) throw Error("invalid launcher configuration");
+  function validRuntime(value) { return ["start","close","active"].every(name => typeof value?.[name] === "function"); }
+  let runtimePromise;
   let current;
   const result = status => Object.freeze({status});
 
@@ -22,7 +23,7 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime,
     const op = {id: newPeerNonce(), abort, signal, socket: undefined, admitted: false};
     op.cancel = () => {
       abort.abort();
-      try { runtime.close(op.id); } catch { /* sanitized */ }
+      try { runtime?.close(op.id); } catch { /* sanitized */ }
       op.socket?.close();
     };
     current = op;
@@ -37,6 +38,10 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime,
   }
   async function start(op, endpoint, row, selector, extra = {}) {
     if (op.abort.signal.aborted) throw Error("canceled");
+    // Load only after a verified endpoint exists, and BEFORE opening the
+    // socket so a slow download cannot exhaust the server selector timeout.
+    if (!validRuntime(runtime)) runtime = await (runtimePromise ??= Promise.resolve().then(loadRuntime));
+    if (!validRuntime(runtime) || op.abort.signal.aborted) throw Error("runtime unavailable");
     op.socket = await openSocket({endpoint, pinnedHostKey: row.host_public_key,
       minSequence: row.sequence, expectedOrigin: origin, signal: op.abort.signal, now});
     if (op.abort.signal.aborted) throw Error("canceled");
