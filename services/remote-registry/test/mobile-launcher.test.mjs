@@ -14,7 +14,8 @@ test("mobile initialization never loads WASM or pairs; approval and admission ar
     resolveHostPin:async()=>f.host_public,close(){}};
   const c=await createMobileLauncher({origin,fragment,store,now:()=>now,
     loadRuntime:async()=>{loads++;return {};},makeDiscovery:()=>({}),
-    makePeer:()=>({pair:async(offer,{confirmed,onCode})=>{
+    makePeer:({loadRuntime})=>({pair:async(offer,{confirmed,onCode})=>{
+      await loadRuntime();
       assert.equal(confirmed,true);assert.equal(offer.secret,secret);
       pairs++;onCode("123456");approved=true;return {status:"LOCAL_APPROVED"};
     },resume:async()=>{live=true;return {status:"ADMITTED"};},active:()=>live,close(){live=false;}})});
