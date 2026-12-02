@@ -41,4 +41,4 @@ export interface RemoteDisplayProps {
 }
 export function RemoteConnectionStatus(props: RemoteDisplayProps & { state?: RemoteConnectionState }): ReactElement;
 export function RemotePairingPanel(props: RemoteDisplayProps & { pairing?: RemotePairing; pairingContent?: ReactNode }): ReactElement;
-export function RemoteDeviceList(props: RemoteDisplayProps & { devices?: RemoteDevice[]; available?: boolean }): ReactElement;
+export function RemoteDeviceList(props: RemoteDisplayProps & { devices?: readonly RemoteDevice[]; available?: boolean }): ReactElement;
