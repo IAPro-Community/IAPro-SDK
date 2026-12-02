@@ -3,6 +3,7 @@ package remoteconnect
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -32,6 +33,20 @@ type BinaryUpgrade func(http.ResponseWriter, *http.Request, string, int) (Binary
 // privileged effect. The host must additionally rate-limit requests before
 // this handler and close the gate on tunnel-generation changes.
 func (g *SessionGate) ResumeHandler(upgrade BinaryUpgrade, serve func(*RemoteSession)) (http.Handler, error) {
+	return g.streamHandler(upgrade, serve, nil)
+}
+
+// PairingAndResumeHandler shares the HTTP/WebSocket boundary without exposing
+// a product session during initial pairing. Owner approval is a trusted local
+// port; the caller handles discovery reconciliation from the durable ledger.
+func (g *SessionGate) PairingAndResumeHandler(upgrade BinaryUpgrade, serve func(*RemoteSession), approve OwnerPairingApproval) (http.Handler, error) {
+	if approve == nil {
+		return nil, ErrRemoteAdmission
+	}
+	return g.streamHandler(upgrade, serve, approve)
+}
+
+func (g *SessionGate) streamHandler(upgrade BinaryUpgrade, serve func(*RemoteSession), approve OwnerPairingApproval) (http.Handler, error) {
 	if g == nil || upgrade == nil || serve == nil {
 		return nil, ErrRemoteAdmission
 	}
@@ -71,6 +86,10 @@ func (g *SessionGate) ResumeHandler(upgrade BinaryUpgrade, serve func(*RemoteSes
 			return
 		}
 		offered, err := decodeResumeSelector(frame)
+		var pair pairingSelector
+		if err != nil && approve != nil {
+			pair, err = decodePairingSelector(frame)
+		}
 		if err != nil {
 			_ = socket.Close()
 			return
@@ -80,6 +99,11 @@ func (g *SessionGate) ResumeHandler(upgrade BinaryUpgrade, serve func(*RemoteSes
 			return
 		}
 		defer stream.Close()
+		if pair.offerID != "" {
+			// No call to serve and no resume admission acknowledgement.
+			_, _ = g.AcceptPairing(r.Context(), stream, pair.offerID, pair.deviceKey, pair.context, approve)
+			return
+		}
 		session, err := g.AcceptResume(r.Context(), stream, offered)
 		if err != nil {
 			return
@@ -132,39 +156,81 @@ func validResumeUpgrade(r *http.Request, audience string) bool {
 // Exact JSON object, no duplicate or unknown fields, no trailing input.
 // The peer context is reconstructed and verified again by AcceptResume.
 func decodeResumeSelector(frame []byte) (ChannelContext, error) {
-	if len(frame) == 0 || len(frame) > MaxResumeSelectorBytes {
+	var c ChannelContext
+	if err := decodeSelectorFields(frame, selectorFields(&c)); err != nil || !validSelectorContext(c, PeerResume) {
 		return ChannelContext{}, ErrRemoteAdmission
+	}
+	return c, nil
+}
+
+type pairingSelector struct {
+	context   ChannelContext
+	offerID   string
+	deviceKey ed25519.PublicKey
+}
+
+func decodePairingSelector(frame []byte) (pairingSelector, error) {
+	var p pairingSelector
+	var publicKey string
+	fields := selectorFields(&p.context)
+	fields["offer_id"] = &p.offerID
+	fields["device_public_key"] = &publicKey
+	if err := decodeSelectorFields(frame, fields); err != nil ||
+		!validSelectorContext(p.context, PeerPair) || !validRegistryToken(p.offerID) ||
+		!validRegistryToken(publicKey) {
+		return pairingSelector{}, ErrRemoteAdmission
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(publicKey)
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return pairingSelector{}, ErrRemoteAdmission
+	}
+	p.deviceKey = ed25519.PublicKey(raw)
+	id, err := DeviceID(p.context.HostID, p.deviceKey)
+	if err != nil || id != p.context.DeviceID {
+		return pairingSelector{}, ErrRemoteAdmission
+	}
+	return p, nil
+}
+
+func selectorFields(c *ChannelContext) map[string]any {
+	return map[string]any{
+		"audience": &c.Audience, "host_id": &c.HostID, "device_id": &c.DeviceID,
+		"url": &c.URL, "sequence": &c.Sequence, "purpose": &c.Purpose,
+		"client_nonce": &c.ClientNonce, "scope": &c.Scope,
+	}
+}
+
+func validSelectorContext(c ChannelContext, purpose string) bool {
+	return c.Purpose == purpose && validHostID(c.HostID) && validHostID(c.DeviceID) &&
+		validRegistryToken(c.ClientNonce) && len(c.Audience) <= 261 && peerAudience.MatchString(c.Audience) &&
+		ValidateQuickTunnelURL(c.URL) == nil && c.Sequence > 0 && c.Sequence <= (1<<53)-1 &&
+		deviceScope.MatchString(c.Scope)
+}
+
+func decodeSelectorFields(frame []byte, fields map[string]any) error {
+	if len(frame) == 0 || len(frame) > MaxResumeSelectorBytes {
+		return ErrRemoteAdmission
 	}
 	decoder := json.NewDecoder(bytes.NewReader(frame))
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
-		return ChannelContext{}, ErrRemoteAdmission
-	}
-	var c ChannelContext
-	fields := map[string]any{
-		"audience": &c.Audience, "host_id": &c.HostID, "device_id": &c.DeviceID,
-		"url": &c.URL, "sequence": &c.Sequence, "purpose": &c.Purpose,
-		"client_nonce": &c.ClientNonce, "scope": &c.Scope,
+		return ErrRemoteAdmission
 	}
 	for decoder.More() {
 		name, err := decoder.Token()
 		key, ok := name.(string)
 		field, exists := fields[key]
 		if err != nil || !ok || !exists || decoder.Decode(field) != nil {
-			return ChannelContext{}, ErrRemoteAdmission
+			return ErrRemoteAdmission
 		}
 		delete(fields, key)
 	}
 	end, err := decoder.Token()
-	if err != nil || end != json.Delim('}') || len(fields) != 0 || c.Purpose != PeerResume ||
-		!validHostID(c.HostID) || !validHostID(c.DeviceID) || !validRegistryToken(c.ClientNonce) ||
-		len(c.Audience) > 261 || !peerAudience.MatchString(c.Audience) ||
-		ValidateQuickTunnelURL(c.URL) != nil || c.Sequence == 0 || c.Sequence > (1<<53)-1 ||
-		!deviceScope.MatchString(c.Scope) {
-		return ChannelContext{}, ErrRemoteAdmission
+	if err != nil || end != json.Delim('}') || len(fields) != 0 {
+		return ErrRemoteAdmission
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return ChannelContext{}, ErrRemoteAdmission
+		return ErrRemoteAdmission
 	}
-	return c, nil
+	return nil
 }
