@@ -87,5 +87,17 @@ export function createDiscoveryClient({ expectedOrigin, identityStore, request =
       try { await response?.body?.cancel(); } catch { /* discard response only */ }
     }
   }
-  return Object.freeze({ resolve });
+  // Normal launcher path: keep the raw reader credential inside the store
+  // callback and same-origin client. No automatic activation or recovery.
+  async function resolveStored(pinnedHostPublicKey, signal) {
+    if (signal?.aborted) return outcome("CANCELED");
+    if (typeof identityStore.withDiscoveryCredential !== "function") return outcome("SECURITY_ERROR");
+    try {
+      return await identityStore.withDiscoveryCredential(pinnedHostPublicKey,
+        (reader) => resolve(pinnedHostPublicKey, reader, signal));
+    } catch {
+      return outcome(signal?.aborted ? "CANCELED" : "SECURITY_ERROR");
+    }
+  }
+  return Object.freeze({ resolve, resolveStored });
 }
