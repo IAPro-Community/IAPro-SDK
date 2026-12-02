@@ -1,0 +1,29 @@
+import type { RemoteAction, RemoteConnectionState, RemotePairing, RemoteDevice } from "./remote-connect.js";
+
+export interface RemoteViewModel {
+  state: RemoteConnectionState;
+  pairing?: RemotePairing;
+  devices?: RemoteDevice[];
+  available: boolean;
+}
+export interface RemoteViewSnapshot {
+  readonly state?: RemoteConnectionState;
+  readonly pairing?: RemotePairing;
+  readonly devices: readonly RemoteDevice[];
+  readonly available: boolean;
+  readonly pending: boolean;
+  readonly failed: boolean;
+}
+export interface RemoteAdapter {
+  read(signal: AbortSignal): Promise<RemoteViewModel>;
+  execute(action: RemoteAction, signal: AbortSignal): Promise<void>;
+}
+export interface RemoteConnectController {
+  getSnapshot(): RemoteViewSnapshot;
+  getServerSnapshot(): RemoteViewSnapshot;
+  subscribe(notify: () => void): () => void;
+  refresh(): Promise<boolean>;
+  dispatch(action: RemoteAction): Promise<boolean>;
+  dispose(): void;
+}
+export function createRemoteConnectController(adapter: RemoteAdapter): RemoteConnectController;
