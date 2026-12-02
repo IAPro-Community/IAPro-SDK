@@ -17,6 +17,10 @@ const defaults = Object.freeze({
   compare: "Compare this verification code on both devices before approving.",
   approve: "Approve device", reject: "Reject device", role: "Requested access",
   waiting: "Waiting for confirmation", expires: "Expires at", unknownDevice: "Unknown device",
+  machines: "Authorized machines", noMachines: "No authorized machines", machineUnavailable: "Machine list unavailable",
+  onlinePresence: "Available for discovery", offlinePresence: "Offline", unknownPresence: "Presence unknown",
+  selectMachine: "Select", selectedMachine: "Selected",
+  reconnectMessage: "Connection interrupted. Your device authorization has not changed.", retryMessage: "Connection unavailable. Retry when ready.",
 });
 const states = {
   DISABLED: "disabled", STARTING: "starting", OFFLINE: "offline",
@@ -105,5 +109,42 @@ export function RemoteDeviceList({ devices = [], labels, pending = false, availa
             ? intentButton({ kind: "REVOKE_DEVICE", label: l.revoke,
                 intent: { kind: "REVOKE_DEVICE", device_id: device.id }, enabled: !pending, onAction }) : null,
         ))),
+  );
+}
+
+// A presence observation is not authenticated connectivity. Selecting a
+// machine is only an intent; never navigate to or open an endpoint here.
+export function RemoteMachinePicker({ machines = [], selectedMachineId, available = false, labels, pending = false, onAction }) {
+  const l = { ...defaults, ...labels };
+  const rows = machines.filter(machine => opaqueID(machine?.id) && ["ONLINE", "OFFLINE", "UNKNOWN"].includes(machine.presence));
+  const unique = new Set(rows.map(machine => machine.id)).size === rows.length;
+  const presence = { ONLINE: l.onlinePresence, OFFLINE: l.offlinePresence, UNKNOWN: l.unknownPresence };
+  return h("section", { className: "iapro-remote-machines", "aria-label": l.machines, "aria-busy": pending },
+    h("h2", null, l.machines),
+    !available || !unique ? h("p", { role: "status" }, l.machineUnavailable) : rows.length === 0 ? h("p", null, l.noMachines) :
+      h("ul", null, rows.map(machine => {
+        const selected = machine.id === selectedMachineId;
+        return h("li", { key: machine.id, className: "iapro-remote-machine", "data-selected": selected ? "true" : "false" },
+          h("h3", null, machine.label || l.unknownDevice),
+          h("p", null, presence[machine.presence]),
+          selected ? h("span", null, l.selectedMachine) : allowed(machine.allowed_actions, "SELECT_MACHINE") ?
+            intentButton({ kind: "SELECT_MACHINE", label: l.selectMachine,
+              intent: { kind: "SELECT_MACHINE", machine_id: machine.id }, enabled: !pending, onAction }) : null);
+      })),
+  );
+}
+
+// The adapter owns reconnect policy and backoff. The banner displays observed
+// state and offers only an explicit authorized retry; it starts no timers.
+export function RemoteReconnectBanner({ state, labels, pending = false, onAction }) {
+  const l = { ...defaults, ...labels };
+  if (!["RECONNECTING", "OFFLINE", "ERROR"].includes(state?.status)) return null;
+  const reconnecting = state.status === "RECONNECTING";
+  return h("section", { className: "iapro-remote-reconnect", "aria-label": l.reconnecting, "aria-busy": pending },
+    h("p", { role: "status" }, reconnecting ? l.reconnectMessage : l.retryMessage),
+    reconnecting ? (allowed(state.allowed_actions, "DISCONNECT") ?
+      intentButton({ kind: "DISCONNECT", label: l.disconnect, intent: { kind: "DISCONNECT" }, enabled: !pending, onAction }) : null) :
+      (allowed(state.allowed_actions, "RETRY") ?
+        intentButton({ kind: "RETRY", label: l.retry, intent: { kind: "RETRY" }, enabled: !pending, onAction }) : null),
   );
 }
