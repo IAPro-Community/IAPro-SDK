@@ -89,9 +89,12 @@ export class RemoteIdentityStore {
     const tx = this.#transaction(true);
     const done = completion(tx);
     try {
-      await requestResult(tx.objectStore(STORE).add(row));
+      const store = tx.objectStore(STORE);
+      if (await requestResult(store.count()) >= 256) throw fail();
+      await requestResult(store.add(row));
       await done;
     } catch {
+      try { tx.abort(); } catch { /* already finished */ }
       await done.catch(() => {});
       throw fail();
     }
@@ -108,6 +111,44 @@ export class RemoteIdentityStore {
     // Do not expose the discovery credential envelope in general identity DTOs.
     const { discovery: _discovery, ...identity } = row;
     return Object.freeze(identity);
+  }
+
+  // Local-only machine index. Never enumerate the registry or expose a key,
+  // reader token, ciphertext or endpoint URL in presentation DTOs.
+  async listMachines() {
+    const tx = this.#transaction(false);
+    const done = completion(tx);
+    let rows;
+    try {
+      rows = await requestResult(tx.objectStore(STORE).getAll(undefined, 257));
+      await done;
+    } catch {
+      await done.catch(() => {});
+      throw fail();
+    }
+    if (rows.length > 256) throw fail();
+    const machines = [];
+    for (const row of rows) {
+      const hostID = await hostIDFromPublicKey(row.host_public_key);
+      assertRecord(row, hostID, row.host_public_key);
+      // The public host pin is not returned to UI. Resolve it separately
+      // through the trusted store when a user selects an opaque host ID.
+      machines.push(Object.freeze({
+        id: hostID,
+        enrollment: row.discovery?.state === "LOCAL_APPROVED" ? "LOCAL_APPROVED" : "PENDING",
+      }));
+    }
+    return Object.freeze(machines);
+  }
+
+  async resolveHostPin(hostID) {
+    if (typeof hostID !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(hostID)) throw fail();
+    const row = await this.#read(hostID);
+    if (!row) return null;
+    if (await hostIDFromPublicKey(row.host_public_key) !== hostID) throw fail();
+    assertRecord(row, hostID, row.host_public_key);
+    if (row.discovery?.state !== "LOCAL_APPROVED") return null;
+    return row.host_public_key;
   }
 
   // Explicit pairing only. Persist the candidate reader token BEFORE sending
