@@ -23,7 +23,7 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
     publish({machines,selected:machines.some(m=>m.id===snapshot.selected && m.enrollment==="LOCAL_APPROVED") ? snapshot.selected : null});
   }
   async function getPeer() {
-    if (!peer) peer = makePeer({origin,store,discovery:makeDiscovery({expectedOrigin:origin,identityStore:store}),runtime:await loadRuntime(),now});
+    if (!peer) peer = makePeer({origin,store,discovery:makeDiscovery({expectedOrigin:origin,identityStore:store}),loadRuntime,now});
     return peer;
   }
   async function run(work) {
