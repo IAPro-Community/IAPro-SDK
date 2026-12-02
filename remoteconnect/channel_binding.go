@@ -39,7 +39,7 @@ func BindPeerTLS(ctx context.Context, conn *tls.Conn, endpoint Endpoint, hostKey
 	ok := false
 	defer func() {
 		if !ok {
-			_ = conn.Close()
+			_ = conn.NetConn().Close()
 		}
 	}()
 	if ctx == nil || ctx.Err() != nil {
