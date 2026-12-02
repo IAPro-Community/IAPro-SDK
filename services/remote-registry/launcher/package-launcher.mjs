@@ -12,7 +12,7 @@ const [outArg, configArg, bundleArg] = process.argv.slice(2);
 if (!outArg || !configArg || !bundleArg) throw Error("usage: node package-launcher.mjs OUTPUT CONFIG_JSON BUNDLED_LAUNCHER_JS");
 const out = resolve(outArg);
 const config = JSON.parse(await readFile(configArg,"utf8"));
-if (!config || typeof config.origin !== "string" || !/^https:\/\/[a-z0-9.-]+$/.test(config.origin) ||
+if (!config || Object.keys(config).sort().join(",") !== "origin,productName,themeColor" || typeof config.origin !== "string" || !/^https:\/\/[a-z0-9.-]+$/.test(config.origin) ||
     new URL(config.origin).origin !== config.origin || typeof config.productName !== "string" ||
     !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$/.test(config.productName) ||
     typeof config.themeColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(config.themeColor)) throw Error("invalid launcher configuration");
@@ -34,7 +34,8 @@ for(const file of await readdir(join(here,"../client"))) {
   if (/^[a-z0-9-]+\.mjs$/.test(file)) await cp(join(here,"../client",file),join(assets,file));
 }
 const title = config.productName;
-await writeFile(join(out,"index.html"),'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="'+config.themeColor+'"><title>'+title+'</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/launcher.css"></head><body><div id="root"></div><noscript>JavaScript is required for Remote Connect.</noscript><script src="/assets/wasm_exec.js" defer></script><script type="module" src="/assets/launcher.js"></script></body></html>\n');
+await writeFile(join(out,"index.html"),'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="'+config.themeColor+'"><title>'+title+'</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/launcher.css"></head><body><div id="root"></div><noscript>JavaScript is required for Remote Connect.</noscript><script type="module" src="/assets/bootstrap.mjs"></script></body></html>\n');
+await cp(join(here,"bootstrap.mjs"),join(assets,"bootstrap.mjs"));
 await writeFile(join(assets,"config.mjs"),"export default Object.freeze("+JSON.stringify(config)+");\n");
 await writeFile(join(assets,"icon.svg"),'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="'+config.themeColor+'"/><g stroke="#fff" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="92" y="122" width="240" height="168" rx="20"/><path d="M150 342h126M212 290v52"/><rect x="290" y="235" width="130" height="192" rx="18"/><path d="M338 394h34"/></g></svg>\n');
 await writeFile(join(out,"manifest.webmanifest"),JSON.stringify({id:"/",name:title,short_name:title.slice(0,24),start_url:"/",scope:"/",display:"standalone",theme_color:config.themeColor,background_color:"#ffffff",icons:[{src:"/assets/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]},null,2)+"\n");
