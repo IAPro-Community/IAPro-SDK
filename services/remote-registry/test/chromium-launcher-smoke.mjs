@@ -50,6 +50,11 @@ try {
         return;
       }
       let file, fixture=false;
+      if(path==="/test/browser/runtime-smoke.mjs"){
+        res.setHeader("Content-Type","text/javascript");
+        res.end(`import "/assets/wasm_exec.js"; import {loadRemoteWasm} from "/assets/wasm-loader.mjs"; try { const api=await loadRemoteWasm({origin:location.origin}); document.documentElement.dataset.runtimeSmoke=typeof api.start; } catch(error) { document.documentElement.dataset.runtimeSmoke="FAIL: "+error.message; }`);
+        return;
+      }
       if(path==="/test/browser/identity-store.html"){
         file=join(here,"browser/identity-store.html");fixture=true;
       }else if(/^\/client\/[a-z0-9-]+\.mjs$/.test(path)){
@@ -105,7 +110,7 @@ try {
   }
   async function evaluate(expression){
     const r=await cdp("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
-    if(r.exceptionDetails)throw Error("browser evaluation failed");
+    if(r.exceptionDetails)throw Error("browser evaluation failed: "+(r.exceptionDetails.exception?.description??r.exceptionDetails.text));
     return r.result.value;
   }
   async function waitEval(expression,label){
@@ -138,7 +143,9 @@ try {
   assert.equal(requests.wasm,0,"offline discovery must not fetch WASM");
   assert.equal(requests.presence,1,"expected one explicit discovery");
   // Explicit fixture-only runtime smoke under the actual launcher CSP.
-  assert.equal(await evaluate(`(async()=>{await import("/assets/wasm_exec.js");const {loadRemoteWasm}=await import("/assets/wasm-loader.mjs");const api=await loadRemoteWasm({origin:location.origin});return typeof api.start;})()`),"function");
+  await evaluate(`(()=>{const script=document.createElement("script");script.type="module";script.src="/test/browser/runtime-smoke.mjs";script.onerror=()=>{document.documentElement.dataset.runtimeSmoke="FAIL: module load";};document.head.append(script);return true;})()`);
+  const runtimeStatus=await waitEval("document.documentElement.dataset.runtimeSmoke","browser runtime did not initialize");
+  assert.equal(runtimeStatus,"function");
   assert.equal(requests.wasm,1,"expected one explicit runtime smoke fetch");
   assert.equal(await evaluate("navigator.serviceWorker?.controller === null"),true);
   console.log("Chromium: packaged React UI, fragment clearing, offline discovery without WASM, and explicit browser WASM smoke passed");
