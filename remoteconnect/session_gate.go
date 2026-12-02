@@ -28,6 +28,7 @@ type SessionGrantStore interface {
 
 type pendingChannel struct {
 	deviceID string
+	offerID  string
 	stream   net.Conn
 	cancel   context.CancelFunc
 }
@@ -35,7 +36,7 @@ type pendingChannel struct {
 // SessionGate owns a single host/tunnel generation. It never provisions an
 // identity, grants a role, starts a tunnel or creates a bearer token.
 // The host must Close it before changing or restarting the tunnel, even
-// when the next generation uses the same URL. Only resume is accepted here.
+// when the next generation uses the same URL. Pairing channels are restricted to enrollment.
 type SessionGate struct {
 	mu       sync.Mutex
 	identity *HostIdentity
@@ -75,6 +76,12 @@ func (g *SessionGate) RefreshEndpoint(endpoint Endpoint) error {
 	}
 	g.endpoint = endpoint
 	clear(g.offers)
+	for p := range g.pending {
+		if p.offerID != "" {
+			p.cancel()
+			_ = p.stream.Close()
+		}
+	}
 	return nil
 }
 
