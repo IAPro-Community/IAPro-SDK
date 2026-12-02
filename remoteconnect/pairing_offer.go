@@ -31,8 +31,8 @@ type PairingOffer struct {
 	ExpiresAt     int64
 }
 
-func (PairingOffer) String() string { return "remoteconnect.PairingOffer[redacted]" }
-func (o PairingOffer) GoString() string { return o.String() }
+func (PairingOffer) String() string               { return "remoteconnect.PairingOffer[redacted]" }
+func (o PairingOffer) GoString() string           { return o.String() }
 func (PairingOffer) MarshalJSON() ([]byte, error) { return nil, ErrPairing }
 
 type pairingOfferState struct {
