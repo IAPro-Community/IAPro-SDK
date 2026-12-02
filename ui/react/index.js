@@ -143,3 +143,5 @@ export function ProviderManager({ catalog = [], profiles = [], labels, pending =
     })),
   );
 }
+
+export { RemoteConnectionStatus, RemotePairingPanel, RemoteDeviceList } from "./remote-connect.js";
