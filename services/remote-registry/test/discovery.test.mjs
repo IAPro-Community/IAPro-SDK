@@ -4,10 +4,10 @@ import { createDiscoveryClient } from "../client/discovery.mjs";
 
 const origin = "https://connect.example.org";
 const pin = "A".repeat(43), reader = "B".repeat(42) + "A", host = "C".repeat(42) + "A";
-const url = origin + "/v1/endpoint/" + host;
+const url = origin + "/v1/presence/" + host;
 const fixture = { version: 1, host_id: host, url: "https://fixture.trycloudflare.com", sequence: 7 };
 function response(status, body = JSON.stringify(fixture), patch = {}) {
-  const r = new Response(body, { status, headers: { "Content-Type": "application/json" } });
+  const r = new Response(status === 204 ? null : body, { status, headers: { "Content-Type": "application/json" } });
   Object.defineProperty(r, "url", { value: url, configurable: true });
   for (const [key, value] of Object.entries(patch)) Object.defineProperty(r, key, { value });
   return r;
@@ -42,7 +42,7 @@ test("reader credential stays at the stable origin; persist before discovery res
 });
 
 test("404 remains ambiguous; rate limiting and authentication are not transient", async () => {
-  for (const [status, expected] of [[404, "NOT_DISCOVERABLE"], [401, "UNAUTHORIZED"], [429, "RATE_LIMITED"], [503, "UNAVAILABLE"], [403, "SECURITY_ERROR"]]) {
+  for (const [status, expected] of [[204, "OFFLINE"], [404, "NOT_DISCOVERABLE"], [401, "UNAUTHORIZED"], [429, "RATE_LIMITED"], [503, "UNAVAILABLE"], [403, "SECURITY_ERROR"]]) {
     const { client, calls } = make({ request: async () => response(status, "ignored") });
     assert.deepEqual(await client.resolve(pin, reader), { status: expected });
     assert.equal(calls.length, 0);
