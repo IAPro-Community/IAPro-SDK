@@ -152,6 +152,7 @@ type BrowserBinarySocket struct {
 	once    sync.Once
 	reading atomic.Bool
 	writing atomic.Bool
+	closed  atomic.Bool
 }
 
 func NewBrowserBinarySocket(adapter js.Value) (socket *BrowserBinarySocket, err error) {
@@ -178,7 +179,7 @@ func (s *BrowserBinarySocket) ReadFrame(ctx context.Context, maxBytes int) (fram
 			_ = s.Close()
 		}
 	}()
-	if ctx == nil || maxBytes <= 0 || maxBytes > MaxBinaryFrame || !s.reading.CompareAndSwap(false, true) {
+	if ctx == nil || s.closed.Load() || maxBytes <= 0 || maxBytes > MaxBinaryFrame || !s.reading.CompareAndSwap(false, true) {
 		return nil, ErrBrowserBridge
 	}
 	v, err := awaitBrowserPromise(ctx, func() js.Value {
@@ -203,7 +204,7 @@ func (s *BrowserBinarySocket) WriteFrame(ctx context.Context, frame []byte) (err
 			_ = s.Close()
 		}
 	}()
-	if ctx == nil || len(frame) == 0 || len(frame) > MaxBinaryFrame || !s.writing.CompareAndSwap(false, true) {
+	if ctx == nil || s.closed.Load() || len(frame) == 0 || len(frame) > MaxBinaryFrame || !s.writing.CompareAndSwap(false, true) {
 		return ErrBrowserBridge
 	}
 	_, err = awaitBrowserPromise(ctx, func() js.Value {
@@ -221,7 +222,10 @@ func (s *BrowserBinarySocket) Close() (err error) {
 			err = ErrBrowserBridge
 		}
 	}()
-	s.once.Do(func() { s.adapter.Call("close") })
+	s.once.Do(func() {
+		s.closed.Store(true)
+		s.adapter.Call("close")
+	})
 	return nil
 }
 
