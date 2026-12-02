@@ -73,3 +73,43 @@ test("a subscriber disposing during the pending notification prevents the side e
   assert.equal(reads, 0);
   assert.equal(c.getSnapshot().pending, false);
 });
+
+test("machine selection is explicit, scoped, and reconciled before returning", async () => {
+  let selected = "first";
+  let status = "OFFLINE";
+  const actions = [];
+  const c = createRemoteConnectController({
+    read: async () => ({ ...model(status), machines_available: true, selected_machine_id: selected, machines: [
+      { id: "first", label: "PC", presence: "ONLINE", allowed_actions: ["SELECT_MACHINE"], url: "private fixture" },
+      { id: "second", label: "Laptop", presence: "OFFLINE", allowed_actions: ["SELECT_MACHINE"] },
+      { id: "third", label: "Other", presence: "UNKNOWN", allowed_actions: [] },
+    ] }),
+    execute: async action => { actions.push(action); selected = action.machine_id; },
+  });
+  await c.refresh();
+  assert.equal(c.getSnapshot().machines[0].url, undefined);
+  assert.equal(await c.dispatch({ kind: "SELECT_MACHINE", machine_id: "first" }), false);
+  assert.equal(await c.dispatch({ kind: "SELECT_MACHINE", machine_id: "third" }), false);
+  assert.equal(await c.dispatch({ kind: "SELECT_MACHINE", machine_id: "missing" }), false);
+  assert.equal(await c.dispatch({ kind: "SELECT_MACHINE", machine_id: "second" }), true);
+  assert.equal(c.getSnapshot().selected_machine_id, "second");
+  status = "CONNECTED";
+  await c.refresh();
+  assert.equal(await c.dispatch({ kind: "SELECT_MACHINE", machine_id: "first" }), false);
+  assert.deepEqual(actions, [{ kind: "SELECT_MACHINE", machine_id: "second" }]);
+});
+
+test("ambiguous machine switch clears actionable read models", async () => {
+  const c = createRemoteConnectController({
+    read: async () => ({ ...model("OFFLINE"), machines_available: true, selected_machine_id: "first", machines: [
+      { id: "first", label: "PC", presence: "ONLINE", allowed_actions: ["SELECT_MACHINE"] },
+      { id: "second", label: "Laptop", presence: "UNKNOWN", allowed_actions: ["SELECT_MACHINE"] },
+    ] }),
+    execute: async () => {},
+  });
+  await c.refresh();
+  assert.equal(await c.dispatch({ kind: "SELECT_MACHINE", machine_id: "second" }), false);
+  assert.equal(c.getSnapshot().failed, true);
+  assert.equal(c.getSnapshot().machines.length, 0);
+  assert.equal(c.getSnapshot().devices.length, 0);
+});
