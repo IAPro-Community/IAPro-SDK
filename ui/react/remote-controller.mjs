@@ -10,7 +10,8 @@ const stateActions = Object.freeze({
 const id = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const label = value => typeof value === "string" ? value.slice(0, 160).replace(/[\u0000-\u001f\u007f]/g, "") : "";
 const filter = (values, permitted) => Object.freeze(permitted.filter(value => Array.isArray(values) && values.includes(value)));
-const EMPTY = Object.freeze({ state: undefined, pairing: undefined, devices: Object.freeze([]), available: false, pending: false, failed: false });
+const switchable = status => ["DISABLED", "OFFLINE", "ERROR", "REVOKED"].includes(status);
+const EMPTY = Object.freeze({ state: undefined, pairing: undefined, devices: Object.freeze([]), machines: Object.freeze([]), machines_available: false, selected_machine_id: undefined, available: false, pending: false, failed: false });
 
 function project(model) {
   const status = model?.state?.status;
@@ -33,12 +34,29 @@ function project(model) {
     return Object.freeze({ id: d.id, label: label(d.label), state: d.state, scope_label: label(d.scope_label),
       allowed_actions: filter(d.allowed_actions, d.state === "ACTIVE" ? ["REVOKE_DEVICE"] : []) });
   }) : [];
-  return Object.freeze({ state, pairing, devices: Object.freeze(devices), available, pending: false, failed: false });
+  const machinesAvailable = model.machines_available === true && Array.isArray(model.machines);
+  const machineIDs = new Set();
+  const machines = machinesAvailable ? model.machines.filter(m => id(m?.id) && ["ONLINE", "OFFLINE", "UNKNOWN"].includes(m.presence)).map(m => {
+    if (machineIDs.has(m.id)) throw new Error("duplicate remote machine");
+    machineIDs.add(m.id);
+    return Object.freeze({ id: m.id, label: label(m.label), presence: m.presence,
+      allowed_actions: filter(m.allowed_actions, switchable(status) && !pairing ? ["SELECT_MACHINE"] : []) });
+  }) : [];
+  const selected = model.selected_machine_id;
+  if (machinesAvailable && selected !== undefined && !machineIDs.has(selected)) throw new Error("invalid selected machine");
+  return Object.freeze({ state, pairing, devices: Object.freeze(devices), available,
+    machines: Object.freeze(machines), machines_available: machinesAvailable,
+    selected_machine_id: machinesAvailable ? selected : undefined, pending: false, failed: false });
 }
 
 function authorized(snapshot, input) {
   if (!input || typeof input.kind !== "string") return null;
   const kind = input.kind;
+  if (kind === "SELECT_MACHINE") {
+    const m = snapshot.machines.find(m => m.id === input.machine_id);
+    return snapshot.machines_available && m?.id !== snapshot.selected_machine_id &&
+      m?.allowed_actions.includes(kind) ? { kind, machine_id: m.id } : null;
+  }
   if (kind === "REVOKE_DEVICE") {
     const d = snapshot.devices.find(d => d.id === input.device_id);
     return snapshot.available && d?.allowed_actions.includes(kind) ? { kind, device_id: d.id } : null;
@@ -47,7 +65,7 @@ function authorized(snapshot, input) {
     const p = snapshot.pairing;
     return p?.id === input.pairing_id && p.allowed_actions.includes(kind) ? { kind, pairing_id: p.id } : null;
   }
-  if (input.pairing_id !== undefined || input.device_id !== undefined) return null;
+  if (input.pairing_id !== undefined || input.device_id !== undefined || input.machine_id !== undefined) return null;
   return snapshot.state?.allowed_actions.includes(kind) ? { kind } : null;
 }
 
@@ -78,6 +96,9 @@ export function createRemoteConnectController(adapter) {
       const model = await adapter.read(operation.signal);
       if (closed || operation.signal.aborted) return false;
       const next = project(model);
+      if (intent?.kind === "SELECT_MACHINE" && next.selected_machine_id !== intent.machine_id) {
+        throw new Error("machine selection not reconciled");
+      }
       active = undefined;
       publish(next);
       return true;
