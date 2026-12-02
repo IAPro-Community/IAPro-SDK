@@ -61,7 +61,7 @@ try {
         file=join(root,"assets",path.split("/").pop());
       }else if(path==="/")file=join(root,"index.html");
       else if(path==="/manifest.webmanifest")file=join(root,"manifest.webmanifest");
-      else if(/^\/assets\/[a-z0-9.-]+$/.test(path))file=join(root,"assets",path.split("/").pop());
+      else if(path==="/assets/wasm_exec.js" || /^\/assets\/[a-z0-9.-]+$/.test(path))file=join(root,"assets",path.split("/").pop());
       else {res.writeHead(404).end();return;}
       if(path==="/assets/remote-connect.wasm")requests.wasm++;
       const ext=file.slice(file.lastIndexOf("."));
@@ -143,6 +143,7 @@ try {
   assert.equal(requests.wasm,0,"offline discovery must not fetch WASM");
   assert.equal(requests.presence,1,"expected one explicit discovery");
   // Explicit fixture-only runtime smoke under the actual launcher CSP.
+  assert.equal(await evaluate(`fetch("/assets/wasm_exec.js",{cache:"no-store"}).then(r=>r.status)`),200,"Go runtime asset must be served");
   await evaluate(`(()=>{const script=document.createElement("script");script.type="module";script.src="/test/browser/runtime-smoke.mjs";script.onerror=()=>{document.documentElement.dataset.runtimeSmoke="FAIL: module load";};document.head.append(script);return true;})()`);
   const runtimeStatus=await waitEval("document.documentElement.dataset.runtimeSmoke","browser runtime did not initialize");
   assert.equal(runtimeStatus,"function");
