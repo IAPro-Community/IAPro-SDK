@@ -48,17 +48,19 @@ type SelectionRequest struct {
 
 // CandidateOutcome reports eligibility, tier, capacity and rejection diagnostics for one candidate.
 type CandidateOutcome struct {
-	ProfileID      string                  `json:"profile_id"`
-	Scope          model.AccountScope      `json:"scope"`
-	Eligible       bool                    `json:"eligible"`
-	Reason         quota.EligibilityReason `json:"reason"`
-	RejectReason   string                  `json:"reject_reason,omitempty"`
-	ActiveTier     spec.GroupTier          `json:"active_tier,omitempty"`
-	Remaining      float64                 `json:"remaining"`
-	Score          float64                 `json:"score"`
-	NeedsRefresh   bool                    `json:"needs_refresh,omitempty"`
-	Projection     quota.QuotaProjection   `json:"projection"`
-	ScoreBreakdown []string                `json:"score_breakdown,omitempty"`
+	ProfileID    string                  `json:"profile_id"`
+	Scope        model.AccountScope      `json:"scope"`
+	Eligible     bool                    `json:"eligible"`
+	Reason       quota.EligibilityReason `json:"reason"`
+	RejectReason string                  `json:"reject_reason,omitempty"`
+	ActiveTier   spec.GroupTier          `json:"active_tier,omitempty"`
+	Remaining    float64                 `json:"remaining"`
+	// ReplenishUrgency is 0..1: how soon the limiting quota window resets.
+	ReplenishUrgency float64               `json:"replenish_urgency,omitempty"`
+	Score            float64               `json:"score"`
+	NeedsRefresh     bool                  `json:"needs_refresh,omitempty"`
+	Projection       quota.QuotaProjection `json:"projection"`
+	ScoreBreakdown   []string              `json:"score_breakdown,omitempty"`
 }
 
 // SelectionDecision is the deterministic outcome of RankAndSelect.
@@ -205,7 +207,8 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 			out.Eligible = true
 			out.ActiveTier = tier
 			out.Remaining = rem
-			out.Score = scoreForCandidate(rem, c, req.Balanced)
+			out.ReplenishUrgency = view.ReplenishUrgencyForKeyAt(targetGroup, now)
+			out.Score = scoreForCandidate(rem, out.ReplenishUrgency, c, req.Balanced)
 			out.ScoreBreakdown = append(out.ScoreBreakdown, fmt.Sprintf("%s %.0f%%", targetGroup, rem))
 			idx := len(outcomes)
 			outcomes = append(outcomes, out)
@@ -220,7 +223,8 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 			out.Eligible = true
 			out.ActiveTier = spec.GroupTierPrimary
 			out.Remaining = primRem
-			out.Score = scoreForCandidate(primRem, c, req.Balanced)
+			out.ReplenishUrgency = view.ReplenishUrgencyForTierAt(spec.GroupTierPrimary, now)
+			out.Score = scoreForCandidate(primRem, out.ReplenishUrgency, c, req.Balanced)
 			if auxOK && auxRem > 0 && !req.Balanced {
 				out.Score += auxRem * 0.001
 			}
@@ -235,7 +239,8 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 			out.Eligible = true
 			out.ActiveTier = spec.GroupTierAuxiliary
 			out.Remaining = auxRem
-			out.Score = scoreForCandidate(auxRem, c, req.Balanced)
+			out.ReplenishUrgency = view.ReplenishUrgencyForTierAt(spec.GroupTierAuxiliary, now)
+			out.Score = scoreForCandidate(auxRem, out.ReplenishUrgency, c, req.Balanced)
 			out.ScoreBreakdown = append(out.ScoreBreakdown, fmt.Sprintf("auxiliary %.0f%%", auxRem))
 			idx := len(outcomes)
 			outcomes = append(outcomes, out)
@@ -321,8 +326,11 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 	}
 }
 
-func scoreForCandidate(remaining float64, c *SelectionCandidate, balanced bool) float64 {
-	score := remaining
+// scoreForCandidate ranks by remaining capacity scaled by replenish urgency, so
+// quota that is about to reset is spent first. Without a reset time the urgency
+// is 0 and the score is the plain remaining percentage.
+func scoreForCandidate(remaining, urgency float64, c *SelectionCandidate, balanced bool) float64 {
+	score := remaining * (1 + urgency)
 	if !balanced {
 		if c.IsBound {
 			score += 5.0

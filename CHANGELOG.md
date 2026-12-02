@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — reset-aware scheduling
+
+- Add `quota.ModelGroup.ReplenishUrgencyAt`, `QuotaView.ReplenishUrgencyForTierAt/ForKeyAt` and `QuotaView.SchedulingPointsAt`: quota that resets soon is ranked first, an almost empty account never wins on urgency alone, and a group without a future reset time has urgency 0 (nothing is invented).
+- `routing.RankAndSelect` scores `remaining × (1 + urgency)` and reports `CandidateOutcome.ReplenishUrgency`; without reset times the ranking is unchanged.
+
 ## Unreleased — durable optional lease store
 
 - Add `lease.FileStore` with OS-level process locking, atomic snapshot replacement, durable monotonic fencing generations, and salted account-key digests.
