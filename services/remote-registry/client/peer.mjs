@@ -118,3 +118,17 @@ export async function signDeviceProof(challenge, expected, pinnedHostKey, device
   if (!await verify(devicePublicKey, signature, message)) throw new Error("device key mismatch");
   return Object.freeze({host_nonce: c.host_nonce, signature});
 }
+
+// Derive the persistent host identifier from an independently trusted public key.
+export async function hostIDFromPublicKey(publicKey) {
+  return digest(decode(publicKey, 32));
+}
+
+// Verify a stored non-extractable private CryptoKey against its public key.
+// Domain separation prevents a storage check from becoming a protocol proof.
+export async function verifyStoredDeviceKey(privateKey, publicKey) {
+  if (privateKey?.type !== "private" || privateKey.extractable || privateKey.algorithm?.name !== "Ed25519") throw new Error("invalid stored key");
+  const message = encoder.encode("iapro.remoteconnect.storage-check.v1\n" + newPeerNonce() + "\n");
+  const signature = encode(await crypto.subtle.sign("Ed25519", privateKey, message));
+  if (!await verify(publicKey, signature, message)) throw new Error("stored key mismatch");
+}
