@@ -20,7 +20,7 @@ const defaults = Object.freeze({
   machines: "Authorized machines", noMachines: "No authorized machines", machineUnavailable: "Machine list unavailable",
   onlinePresence: "Available for discovery", offlinePresence: "Offline", unknownPresence: "Presence unknown",
   selectMachine: "Select", selectedMachine: "Selected",
-  reconnectMessage: "Connection interrupted. Your device authorization has not changed.", retryMessage: "Connection unavailable. Retry when ready.",
+  reconnectMessage: "Connection interrupted. Checking whether it can be restored.", retryMessage: "Connection unavailable. Retry when ready.",
 });
 const states = {
   DISABLED: "disabled", STARTING: "starting", OFFLINE: "offline",
@@ -44,10 +44,10 @@ const stateActions = {
 const opaqueID = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const allowed = (list, action) => Array.isArray(list) && list.includes(action);
 
-function intentButton({ kind, label, intent, enabled, onAction }) {
+function intentButton({ kind, label, intent, enabled, onAction, accessibleLabel }) {
   const blocked = !enabled || typeof onAction !== "function";
   return h("button", {
-    key: kind, type: "button", disabled: blocked,
+    key: kind, type: "button", disabled: blocked, "aria-label": accessibleLabel,
     onClick: () => { if (!blocked) onAction(intent); },
   }, label);
 }
@@ -129,7 +129,8 @@ export function RemoteMachinePicker({ machines = [], selectedMachineId, availabl
           h("p", null, presence[machine.presence]),
           selected ? h("span", null, l.selectedMachine) : allowed(machine.allowed_actions, "SELECT_MACHINE") ?
             intentButton({ kind: "SELECT_MACHINE", label: l.selectMachine,
-              intent: { kind: "SELECT_MACHINE", machine_id: machine.id }, enabled: !pending, onAction }) : null);
+              intent: { kind: "SELECT_MACHINE", machine_id: machine.id }, enabled: !pending, onAction,
+              accessibleLabel: l.selectMachine + " — " + (machine.label || l.unknownDevice) }) : null);
       })),
   );
 }
