@@ -82,6 +82,9 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
         publish({status:r.status});
       });
     },
+    checkConnection(){
+      if(!disposed && !operation && snapshot.status==="ADMITTED" && !peer?.active()) publish({status:"OFFLINE"});
+    },
     refresh(){
       return run(async()=>{
         await reloadMachines();
