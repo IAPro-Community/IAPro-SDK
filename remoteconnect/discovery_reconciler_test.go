@@ -65,6 +65,9 @@ func TestDiscoveryReconcilerRevocationBeforeAllow(t *testing.T) {
 	if len(actions) != 2 || actions[0] != GrantRevoke || actions[1] != GrantAllow || store.acked != 1 {
 		t.Fatal("revocation not prioritized")
 	}
+	if err := r.Step(context.Background()); err != nil || len(actions) != 2 {
+		t.Fatal("confirmed grant generated repeated registry write")
+	}
 	// Restart safely retries the same local active grant.
 	restarted, err := NewDiscoveryReconciler(f.gate, registry)
 	if err != nil {
