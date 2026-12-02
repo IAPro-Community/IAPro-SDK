@@ -58,3 +58,16 @@ test("invalid or tampered offers never create a durable identity",async()=>{
   // A rejected verification can close an operation, but cannot create a key or open a socket.
   assert.ok(!calls.includes("create") && !calls.includes("prepare") && !calls.includes("pair"));
 });
+
+test("offline discovery avoids both WASM download and socket allocation",async()=>{
+  let loads=0,sockets=0;
+  const client=createBrowserPeerClient({origin,store:{
+    load:async()=>({host_public_key:f.host_public,device_public_key:f.device_public}),
+    withDiscoveryCredential:async(_,use)=>use("fixture-reader","read"),
+  },discovery:{resolve:async()=>({status:"OFFLINE"})},
+  loadRuntime:async()=>{loads++;throw Error("unexpected WASM");},
+  openSocket:async()=>{sockets++;throw Error("unexpected socket");}});
+  assert.deepEqual(await client.resume(f.host_public),{status:"OFFLINE"});
+  assert.equal(loads,0);
+  assert.equal(sockets,0);
+});
