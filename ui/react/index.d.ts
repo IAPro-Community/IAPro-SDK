@@ -97,3 +97,5 @@ export function ProviderManager(props: {
   available?: boolean;
   onAction?: (action: ProfileAction) => void;
 }): ReactElement;
+
+export * from "./remote-connect.js";
