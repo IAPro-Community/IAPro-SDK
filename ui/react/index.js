@@ -148,3 +148,5 @@ export { RemoteConnectionStatus, RemotePairingPanel, RemoteDeviceList } from "./
 
 export { createRemoteConnectController } from "./remote-controller.mjs";
 export { RemoteConnectProvider, useRemoteConnect } from "./remote-connect-context.js";
+
+export { RemotePairingQRCode } from "./remote-qr.js";
