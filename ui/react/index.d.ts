@@ -104,3 +104,5 @@ export * from "./remote-controller.mjs";
 export * from "./remote-connect-context.js";
 
 export * from "./remote-qr.js";
+
+export * from "./remote-launcher.js";
