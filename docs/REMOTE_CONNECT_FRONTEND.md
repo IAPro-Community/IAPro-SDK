@@ -1,0 +1,43 @@
+# Remote Connect — shared frontend and rollout plan
+
+Tracking: IAPro-SDK #24, Nexus #246. Calango adoption follows the same contracts.
+The two product deployments remain separate. This design is a candidate, not a production security certification.
+
+## Frontend ownership
+
+| Layer | Shared SDK | Product |
+| --- | --- | --- |
+| Protocol | Endpoint verification, key possession, replay prevention, key persistence, connection state machine | Trusted configured origin, OS vault, tunnel runtime |
+| React UI | Controlled connection status, pairing panel, authorized device list, future machine picker and reconnect banner | Design tokens, navigation, translations, settings location, host policy and confirmation |
+| Stable launcher | One buildable responsive PWA shell, shared pairing/reconnect controller, accessibility, install flow | Product name, logo, theme, trusted origin and capabilities manifest |
+| Remote work UI | Explicit common capability contracts only after parity tests | Existing chat, terminal, workspace, agent orchestration and product-specific screens |
+
+Reuse `@iapro/sdk-react` (private, React 18/19). Do not introduce another design system or copy application screens. Use controlled props and CSS class hooks. No imports from consumer products, no secret-bearing React props, no network effects on render. The first component slice exports `RemoteConnectionStatus`, `RemotePairingPanel`, and `RemoteDeviceList`. The QR slot is host-rendered until an audited shared QR renderer is selected; no QR generation is included. Labels are supplied by the consumer. The host must validate intents, authorize, handle pending state, and reconcile server read models. A verification code is human-comparison metadata, not authentication on its own.
+
+## Intended user flow
+
+1. Owner explicitly enables remote access in product settings.
+2. Owner requests a short-lived pairing offer. The QR opens the configured stable launcher origin; put any one-time bootstrap material in a fragment, remove it immediately, never forward it in referrers or analytics.
+3. Launcher generates its own non-extractable device key. Display matching comparison codes derived from an authenticated handshake transcript; owner confirms the device and the exact role locally. Store the host pin and key only under the approved origin and explicit enrollment flow.
+4. Host persists grant and synchronizes discovery authorization. The launcher stores the scoped discovery credential securely; no product session token is stored permanently.
+5. Launcher resolves a signed endpoint with a pinned key and durable sequence floor. It verifies live host proof and establishes a securely bound connection. The stable origin remains the identity boundary, even when the tunnel rotates.
+6. Reconnect without another pairing after a normal URL rotation. Show offline/reconnecting/approval/revoked/unsupported states distinctly. Never silently create a new key after credential loss, silently elevate role, or start a public tunnel.
+7. Owner revokes access locally and invalidates live sessions immediately; the registry revocation outbox retries independently. UI shows confirmed state, not optimistic authorization.
+
+## Security and channel decision gate
+
+The existing discovery and mutual proof primitives do not prevent an active relay. Do not issue transferable bearer sessions based on those proofs, redirect a browser with long-lived secrets to an ephemeral URL, or claim E2EE based only on HTTPS through Cloudflare. Evaluate a reviewed authenticated key-agreement / secure-channel protocol with browser-compatible primitives and an explicit origin, endpoint sequence, device key, request purpose and session transcript. Do not invent a cryptographic protocol. Review channel binding, response authenticity, credential distribution, replay/ordering, expiry, rekey, cancellation, revocation and browser/XSS threat model before selecting an implementation. If a signed-request design is selected instead, document which relay/confidentiality properties it does NOT provide; require sender-constrained authorization and verify all privileged requests, not just login. No broad CORS or arbitrary API proxy. No unauthenticated host enrollment. Product API authorization is independent of discovery.
+
+## Incremental delivery
+
+| Gate | Work | Acceptance |
+| --- | --- | --- |
+| A | Shared React controlled components and typed DTOs | SSR and intent tests, accessible labels, no credentials in props |
+| B | Shared browser protocol/key store; real IndexedDB tests | No exportable key, no silent replacement, atomic sequence floor, restart/concurrent tabs, Safari/Chrome/Firefox |
+| C | Reviewed secure channel and owner-approved QR flow | Relay, replay, expiry, role escalation and revoked-device tests; signed origin/endpoint proof |
+| D | Shared responsive launcher/PWA shell and UI controller | Accessible mobile UX, stable-origin storage, offline shell only; never cache credentials or protected API responses |
+| E | Nexus pilot, pin SDK revision and use existing remote API through authorized adapter | Windows real tunnel rotate/reconnect and revoke; no manual tunnel URL; no feature flag; existing local/one-time invite flows unaffected |
+| F | Calango develop adapter, same launcher/components, isolated infrastructure | Real parity tests, product permissions, independent release; no copied protocol |
+| G | Cross-platform and production gates | Linux/macOS vaults, account abuse controls, CI and independent review, rollback rehearsal, measured free-tier usage |
+
+Deploy one immutable launcher/registry artifact with separate product build configuration and D1 binding. Keep account/database IDs in deployment configuration, not SDK source. Use no new paid service without approval. The two already-provisioned domains are not a reason to activate incomplete onboarding. A future change in styling must not alter protocol or authorization.
