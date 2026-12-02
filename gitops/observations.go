@@ -64,6 +64,31 @@ func (c Client) requireCommit(ctx context.Context, dir, oid string) error {
 	if !validOID(oid) {
 		return ErrInvalidPlan
 	}
+	format, err := c.read(ctx, dir, "rev-parse", "--show-object-format")
+	if err != nil {
+		return err
+	}
+	switch strings.TrimSpace(string(format)) {
+	case "sha1":
+		if len(oid) != 40 {
+			return ErrInvalidPlan
+		}
+	case "sha256":
+		if len(oid) != 64 {
+			return ErrInvalidPlan
+		}
+	default:
+		return ErrUnavailable
+	}
+	// A hex-shaped ref or a tag that peels to another object is not an
+	// immutable commit identifier. Reject it before accepting the anchor.
+	resolved, err := c.read(ctx, dir, "--no-replace-objects", "rev-parse", "--verify", "--end-of-options", oid+"^{commit}")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(resolved)) != oid {
+		return ErrInvalidPlan
+	}
 	kind, err := c.read(ctx, dir, "--no-replace-objects", "cat-file", "-t", oid)
 	if err != nil {
 		return err

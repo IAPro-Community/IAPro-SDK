@@ -108,3 +108,65 @@ func TestObservationParsersFailClosed(t *testing.T) {
 		t.Fatal("tag returned as local branch")
 	}
 }
+
+func TestExactCommitObjectFormat(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git unavailable")
+	}
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			init := exec.Command("git", "init", "-q", "-b", "main", "--object-format="+format, dir)
+			if out, err := init.CombinedOutput(); err != nil {
+				if format == "sha256" && (strings.Contains(string(out), "unknown option") || strings.Contains(string(out), "unknown hash algorithm")) {
+					t.Skip("Git SHA-256 unsupported")
+				}
+				t.Fatalf("init: %s: %v", out, err)
+			}
+			run := func(args ...string) {
+				t.Helper()
+				cmd := exec.CommandContext(ctx, "git", args...)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %s: %v", args, out, err)
+				}
+			}
+			run("commit", "--allow-empty", "-m", "initial")
+			c := Client{Command: exec.CommandContext}
+			oid, err := c.Head(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := c.History(ctx, dir, oid, 0, 1)
+			if err != nil || len(page.Commits) != 1 || page.Commits[0].OID != oid {
+				t.Fatalf("exact OID: %+v %v", page, err)
+			}
+			if _, err := c.CompareCommits(ctx, dir, oid, oid); err != nil {
+				t.Fatal(err)
+			}
+			fake := strings.Repeat("a", len(oid))
+			if fake == oid {
+				fake = strings.Repeat("b", len(oid))
+			}
+			run("update-ref", "refs/heads/"+fake, oid)
+			invalid := []string{fake, oid[:12]}
+			if format == "sha256" {
+				invalid = append(invalid, oid[:40], strings.Repeat("c", 40))
+				run("update-ref", "refs/heads/"+strings.Repeat("c", 40), oid)
+			} else {
+				invalid = append(invalid, strings.Repeat("c", 64))
+				run("update-ref", "refs/heads/"+strings.Repeat("c", 64), oid)
+			}
+			for _, ref := range invalid {
+				if _, err := c.History(ctx, dir, ref, 0, 1); !errors.Is(err, ErrInvalidPlan) {
+					t.Fatalf("non-exact anchor %q: %v", ref, err)
+				}
+				if _, err := c.CompareCommits(ctx, dir, oid, ref); !errors.Is(err, ErrInvalidPlan) {
+					t.Fatalf("non-exact target %q: %v", ref, err)
+				}
+			}
+		})
+	}
+}

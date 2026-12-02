@@ -9,3 +9,5 @@ Incremental SDK #20; related Calango #83/#86. No new dependencies or provider ca
 Only the host may authorize directory and object visibility; commit messages and paths are untrusted data and can be sensitive. These are observations, not permission to mutate or send data to a model. The host must sanitize Git environment/configuration and disable network access where required (including partial-clone lazy fetch). JSON transports may replace invalid UTF-8 filenames: use native path handling for mutations and do not infer write authorization from these DTOs.
 
 Tests exercise real Git repositories and malformed framing. Consumer integration and native CI review remain separate gates.
+
+The repository storage hash format (SHA-1 or SHA-256) determines the required OID length. Hex-shaped branch names and abbreviated objects are not accepted as anchors or comparison endpoints; the resolved commit must equal the supplied full OID.
