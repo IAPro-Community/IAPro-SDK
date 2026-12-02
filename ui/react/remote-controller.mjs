@@ -72,6 +72,7 @@ export function createRemoteConnectController(adapter) {
     active = operation;
     publish(Object.freeze({ ...snapshot, pending: true }));
     try {
+      if (closed || operation.signal.aborted) return false;
       if (intent) await adapter.execute(Object.freeze(intent), operation.signal);
       if (closed || operation.signal.aborted) return false;
       const model = await adapter.read(operation.signal);
