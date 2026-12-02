@@ -2,7 +2,7 @@
 // creates a bearer session, or stores a discovery credential.
 const encoder = new TextEncoder();
 const quickURL = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
-const audienceURL = /^https:\/\/[a-z0-9][a-z0-9.-]{0,251}[a-z0-9]$/;
+const audienceURL = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const contextKeys = ["audience", "host_id", "device_id", "url", "sequence", "purpose", "client_nonce"];
 const endpointKeys = ["version", "host_id", "url", "sequence", "issued_at", "expires_at", "signature"];
 const challengeKeys = ["version", ...contextKeys, "host_nonce", "issued_at", "expires_at", "signature"];
@@ -32,7 +32,7 @@ function checkLifetime(record, now, ttl) {
 }
 
 function canonicalOrigin(value, expression) {
-  return typeof value === "string" && expression.test(value) && new URL(value).origin === value;
+  return typeof value === "string" && value.length <= 261 && expression.test(value) && new URL(value).origin === value;
 }
 
 async function digest(bytes) {
@@ -66,7 +66,8 @@ export async function deviceID(hostID, devicePublicKey) {
   return digest(input);
 }
 
-export async function verifyEndpoint(record, pinnedHostKey, minSequence, now) {
+export async function verifyEndpoint(input, pinnedHostKey, minSequence, now) {
+  const record = Object.freeze({...input});
   if (!exact(record, endpointKeys) || record.version !== 1 ||
     record.host_id !== await digest(decode(pinnedHostKey, 32)) ||
     !canonicalOrigin(record.url, quickURL) || !Number.isSafeInteger(record.sequence) ||
