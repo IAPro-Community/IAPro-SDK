@@ -17,3 +17,9 @@ Nexus go.mod pins SDK v0.0.0-20261202160529-0c1c07a29dec; existing gorilla/webso
 - [ ] Run native CI, static analysis, clone detection and independent review.
 - [ ] After authorized consumer integration, prove residual cleanup and regression.
 Connector code search covers default branch, not necessarily release branch; full inventory requires exact checkout or equivalent tree enumeration. No deletion authorized by this initial sample.
+
+## Frontend and capacity follow-up
+- Nexus release web/package.json blob f6b741e5d895a31cf8faf2ac1ab02272ff25a37a: React 19, Bun 1.3.9, no @iapro/sdk-react dependency. SDK main UI exports ProviderCard, CostPanel, AIControl, HUD and controlled ProviderManager; package private, React 18/19 peer. Adoption gap confirmed at manifest level, not proof of identical UI. Need inventory of actual components, i18n, CSS tokens, action contracts and visual/E2E parity. Publish or pack immutable reviewed artifact; no source copy into Nexus. Preserve Nexus mission-specific composition and accessibility.
+- capacitymonitor/state.go blob 4cd293f13a0095ff1af512b884296d5c6c442eea: EvaluateTransition is already a thin SDK delegation, not duplicate implementation. DeriveFingerprint and ResetCycleKey remain local; compare canonical SDK semantics before moving.
+- capacitymonitor/scheduler.go blob c2d2968b8a1b3176206d9e7fef2dd7c85d7850a2: pure DetermineCollectionInterval candidate for SDK; compare existing scheduler API and tests before extraction. Host retains polling orchestration.
+- PR #34 remote-registry run 46978414434 all six jobs green, including launcher-composition; CI run 46978414210 all six green. PR #35 CI 46965359230 all six green. This is not full remote E2E or independent review.
