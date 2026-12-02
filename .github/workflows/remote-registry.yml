@@ -36,6 +36,13 @@ jobs:
           node-version: '22'
       - name: Execute browser bridge conformance in Node Web Crypto
         run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/misc/wasm/go_js_wasm_exec" ./remoteconnect -run '^TestBrowser' -count=1 -timeout=2m
+      - name: Build and smoke-test actual WASM entrypoint
+        run: |
+          mkdir -p "$RUNNER_TEMP/remote-connect"
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/remote-connect/remote-connect.wasm" ./remoteconnect/cmd/remoteconnect-wasm
+          cp "$(go env GOROOT)/misc/wasm/wasm_exec.js" "$RUNNER_TEMP/remote-connect/wasm_exec.js"
+          wc -c "$RUNNER_TEMP/remote-connect/remote-connect.wasm"
+          node services/remote-registry/test/wasm-entrypoint-smoke.mjs "$RUNNER_TEMP/remote-connect/wasm_exec.js" "$RUNNER_TEMP/remote-connect/remote-connect.wasm"
   native-remoteconnect:
     strategy:
       matrix:
