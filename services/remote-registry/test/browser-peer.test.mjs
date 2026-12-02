@@ -22,13 +22,13 @@ function fixture() {
     runtime:{start:async input=>{
       const selector=JSON.parse(input.selectorJSON);
       calls.push(selector.purpose);
-      assert.ok(!input.selectorJSON.includes("fixture-secret"));
+      assert.ok(!input.selectorJSON.includes("C".repeat(42)+"A"));
       if(selector.purpose==="pair"){input.onCode("123456");return "LOCAL_APPROVED";}
       live=true;return "ADMITTED";
     },close(){live=false;},active(){return live;}},
   });
   const offer={audience:origin, hostPublicKey:f.host_public, scope:"read", expiresAt:f.endpoint.issued_at+300,
-    endpoint:f.endpoint, offerID:"B".repeat(42)+"A", secret:"fixture-secret"};
+    endpoint:f.endpoint, offerID:"B".repeat(42)+"A", secret:"C".repeat(42)+"A"};
   return {client,calls,offer};
 }
 test("requires explicit pairing; only local ack confirms the credential",async()=>{
@@ -47,4 +47,14 @@ test("missing identity never opens transport",async()=>{
   const {client,calls}=fixture();
   assert.deepEqual(await client.resume(f.host_public),{status:"IDENTITY_LOST"});
   assert.deepEqual(calls,[]);
+});
+
+test("invalid or tampered offers never create a durable identity",async()=>{
+  const {client,calls,offer}=fixture();
+  for(const candidate of [{...offer,secret:"invalid"},{...offer,scope:"read\nfull"},
+    {...offer,endpoint:{...offer.endpoint,sequence:8}}]){
+    assert.deepEqual(await client.pair(candidate,{confirmed:true,onCode:()=>{}}),{status:"PAIRING_REJECTED"});
+  }
+  // A rejected verification can close an operation, but cannot create a key or open a socket.
+  assert.ok(!calls.includes("create") && !calls.includes("prepare") && !calls.includes("pair"));
 });
