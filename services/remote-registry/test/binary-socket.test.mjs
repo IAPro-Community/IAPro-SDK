@@ -8,6 +8,7 @@ const origin = "https://connect.example.org";
 class FixtureSocket extends EventTarget {
   readyState = 0;
   protocol = "";
+  extensions = "";
   bufferedAmount = 0;
   closed = false;
   sent = [];
