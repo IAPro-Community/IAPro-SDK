@@ -117,7 +117,7 @@ try {
   }
   await cdp("Page.enable");
   await navigate("/test/browser/identity-store.html");
-  await waitEval("location.origin === "+JSON.stringify(origin)+" && isSecureContext && !!document.querySelector('#run')","isolated HTTPS origin not ready");
+  await waitEval("location.origin === "+JSON.stringify(origin)+" && isSecureContext && document.readyState === 'complete' && !!document.querySelector('#run')","isolated HTTPS origin not ready");
   await evaluate("document.querySelector('#run').click()");
   const status=await waitEval("document.querySelector('#result')?.textContent.match(/^(PASS|FAIL):/) && document.querySelector('#result').textContent","IndexedDB harness did not finish");
   assert.match(status,/^PASS:/,"native IndexedDB harness failed");
@@ -135,11 +135,13 @@ try {
   await waitEval("[...document.querySelectorAll('button')].some(b=>b.textContent==='Connect'&&!b.disabled)","machine not selected");
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Connect').click()");
   await waitEval("document.body.innerText.includes('The authorized machine is offline.')","offline discovery not rendered");
-  assert.equal(requests.wasm,1,"expected one lazy WASM fetch");
+  assert.equal(requests.wasm,0,"offline discovery must not fetch WASM");
   assert.equal(requests.presence,1,"expected one explicit discovery");
-  assert.equal(await evaluate("typeof globalThis.iaproRemoteConnectV1?.start"),"function");
+  // Explicit fixture-only runtime smoke under the actual launcher CSP.
+  assert.equal(await evaluate(`(async()=>{await import("/assets/wasm_exec.js");const {loadRemoteWasm}=await import("/assets/wasm-loader.mjs");const api=await loadRemoteWasm({origin:location.origin});return typeof api.start;})()`),"function");
+  assert.equal(requests.wasm,1,"expected one explicit runtime smoke fetch");
   assert.equal(await evaluate("navigator.serviceWorker?.controller === null"),true);
-  console.log("Chromium: packaged React UI, fragment clearing, lazy WASM and explicit offline discovery passed");
+  console.log("Chromium: packaged React UI, fragment clearing, offline discovery without WASM, and explicit browser WASM smoke passed");
 }finally{
   ws?.close();
   if(processChrome && processChrome.exitCode===null){
