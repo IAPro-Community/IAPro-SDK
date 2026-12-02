@@ -202,21 +202,21 @@ func CompletePairingClient(ctx context.Context, conn *tls.Conn, offerID, secret,
 	if _, err := io.ReadFull(conn, ack[:]); err != nil || string(ack[:]) != pairingLocalAck || run.Err() != nil {
 		return ErrPairing
 	}
-	// Receiving the authenticated ack proves local persistence. Send a
-	// receipt and wait for peer closure so the host can finish the exchange.
-	// The receipt itself is not an authorization and is never reused.
-	if conn.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
-		return ErrPairing
+	// The authenticated ack already proves local persistence. A receipt
+	// lets the host observe delivery before it closes a buffered stream.
+	// Best-effort bounded delivery is not another authorization gate: a lost
+	// receipt cannot undo the locally persisted grant. Never accept further
+	// application data on this pairing channel.
+	if conn.SetWriteDeadline(time.Now().Add(5*time.Second)) == nil {
+		n, err = io.WriteString(conn, pairingReceipt)
+		if err == nil && n == len(pairingReceipt) && conn.SetReadDeadline(time.Now().Add(5*time.Second)) == nil {
+			var extra [1]byte
+			if n, _ := conn.Read(extra[:]); n != 0 {
+				return ErrPairing
+			}
+		}
 	}
-	n, err = io.WriteString(conn, pairingReceipt)
-	if err != nil || n != len(pairingReceipt) || run.Err() != nil {
-		return ErrPairing
-	}
-	if conn.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
-		return ErrPairing
-	}
-	var extra [1]byte
-	if n, err := conn.Read(extra[:]); n != 0 || (err != io.EOF && err != io.ErrUnexpectedEOF) || run.Err() != nil {
+	if run.Err() != nil {
 		return ErrPairing
 	}
 	return nil
