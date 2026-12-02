@@ -10,7 +10,10 @@ import (
 	"time"
 )
 
-const pairingLocalAck = "iapro.remoteconnect.pairing-local-approved.v1\n"
+const (
+	pairingLocalAck = "iapro.remoteconnect.pairing-local-approved.v1\n"
+	pairingReceipt  = "iapro.remoteconnect.pairing-received.v1\n"
+)
 
 // OwnerPairingApproval is a trusted LOCAL UI port. Return a local device
 // label only after the owner has compared codes and approved the exact scope.
@@ -147,6 +150,16 @@ func (g *SessionGate) AcceptPairing(ctx context.Context, stream net.Conn, offerI
 	if err != nil || n != len(pairingLocalAck) || run.Err() != nil {
 		return grant, ErrPairing
 	}
+	// A BinaryStream Write may only enqueue ciphertext. Keep the channel
+	// alive until the client proves it actually received the approval ack.
+	// A missing receipt is ambiguous; the durable grant is NOT rolled back.
+	if conn.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
+		return grant, ErrPairing
+	}
+	var receipt [len(pairingReceipt)]byte
+	if _, err := io.ReadFull(conn, receipt[:]); err != nil || string(receipt[:]) != pairingReceipt || run.Err() != nil {
+		return grant, ErrPairing
+	}
 	return grant, nil
 }
 
@@ -187,6 +200,23 @@ func CompletePairingClient(ctx context.Context, conn *tls.Conn, offerID, secret,
 	display(code)
 	var ack [len(pairingLocalAck)]byte
 	if _, err := io.ReadFull(conn, ack[:]); err != nil || string(ack[:]) != pairingLocalAck || run.Err() != nil {
+		return ErrPairing
+	}
+	// Receiving the authenticated ack proves local persistence. Send a
+	// receipt and wait for peer closure so the host can finish the exchange.
+	// The receipt itself is not an authorization and is never reused.
+	if conn.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
+		return ErrPairing
+	}
+	n, err = io.WriteString(conn, pairingReceipt)
+	if err != nil || n != len(pairingReceipt) || run.Err() != nil {
+		return ErrPairing
+	}
+	if conn.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
+		return ErrPairing
+	}
+	var extra [1]byte
+	if n, err := conn.Read(extra[:]); n != 0 || (err != io.EOF && err != io.ErrUnexpectedEOF) || run.Err() != nil {
 		return ErrPairing
 	}
 	return nil
