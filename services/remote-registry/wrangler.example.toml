@@ -1,0 +1,22 @@
+name = "iapro-remote-registry"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+APP_ORIGIN = "https://connect.nexus.iapro.club"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "iapro-remote-registry"
+# Replace only after approving the account and the free-tier database.
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[ratelimits]]
+name = "LIMITER"
+# Example: allocate an unused namespace in the target account.
+namespace_id = "24025"
+[ratelimits.simple]
+limit = 60
+period = 60
