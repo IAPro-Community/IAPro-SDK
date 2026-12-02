@@ -46,6 +46,17 @@ button.addEventListener("click", async () => {
     await rejects(() => b.create(pin), "duplicate identity accepted");
     const loaded = await b.load(pin);
     check(loaded.device_public_key === created.device_public_key, "key changed across connections");
+    const prepared = await a.prepareDiscovery(pin, "read");
+    check(prepared.readerHash.length === 43, "missing reader digest");
+    await rejects(() => b.prepareDiscovery(pin, "full"), "credential replaced across tabs");
+    await rejects(() => b.withDiscoveryCredential(pin, () => true), "pending credential usable");
+    await rejects(() => a.confirmDiscoveryApproval(pin, prepared.readerHash, "full"), "scope mismatch accepted");
+    await a.confirmDiscoveryApproval(pin, prepared.readerHash, "read");
+    check((await b.load(pin)).discovery === undefined, "envelope exposed in identity model");
+    const token = await b.withDiscoveryCredential(pin, (reader, scope) => {
+      check(scope === "read" && reader.length === 43 && reader !== prepared.readerHash, "invalid discovery credential");
+      return reader;
+    });
     const one = await endpoint(1), two = await endpoint(2), three = await endpoint(3);
     await a.acceptEndpoint(pin, one, now);
     // Both database connections race over the same replay floor.
@@ -57,7 +68,8 @@ button.addEventListener("click", async () => {
     a.close(); b.close();
     a = await openRemoteIdentityStore(location.origin);
     check((await a.load(pin)).sequence === 3, "sequence lost across reopen");
-    result.textContent = "PASS: native IndexedDB, nonextractable key, concurrent transactions and replay floor";
+    check(await a.withDiscoveryCredential(pin, reader => reader) === token, "credential changed across reopen");
+    result.textContent = "PASS: native IndexedDB, nonextractable keys, replay floor and discovery credential persistence";
   } catch (error) {
     result.textContent = "FAIL: " + error.message;
   } finally {
