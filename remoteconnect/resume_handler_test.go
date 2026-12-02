@@ -2,6 +2,8 @@ package remoteconnect
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -82,5 +84,36 @@ func TestResumeSelectorStrictJSON(t *testing.T) {
 		if _, err := decodeResumeSelector(invalid); err == nil {
 			t.Fatal("invalid selector accepted")
 		}
+	}
+}
+
+func TestPairingSelectorIsSeparateFromResume(t *testing.T) {
+	f := newGateFixture(t)
+	offer, err := f.gate.IssuePairingOffer("read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := f.binding
+	binding.Purpose = PeerPair
+	raw, err := json.Marshal(struct {
+		ChannelContext
+		OfferID   string `json:"offer_id"`
+		PublicKey string `json:"device_public_key"`
+	}{binding, offer.ID, base64.RawURLEncoding.EncodeToString(f.deviceKey.Public().(ed25519.PublicKey))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := decodePairingSelector(raw)
+	if err != nil || p.context != binding || p.offerID != offer.ID {
+		t.Fatal("valid pairing selector refused")
+	}
+	if _, err := decodeResumeSelector(raw); err == nil {
+		t.Fatal("pairing selector admitted as resume")
+	}
+	if _, err := decodePairingSelector(bytes.Replace(raw, []byte(binding.DeviceID), []byte(binding.HostID), 1)); err == nil {
+		t.Fatal("mismatched candidate identity accepted")
+	}
+	if _, err := decodePairingSelector(append(append([]byte(nil), raw[:len(raw)-1]...), []byte(",\"secret\":\"fixture\"}")...)); err == nil {
+		t.Fatal("secret-bearing selector accepted")
 	}
 }
