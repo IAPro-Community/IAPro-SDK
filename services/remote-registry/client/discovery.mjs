@@ -53,7 +53,7 @@ export function createDiscoveryClient({ expectedOrigin, identityStore, request =
     }
     let response;
     try {
-      response = await request(expectedOrigin + "/v1/endpoint/" + row.host_id, {
+      response = await request(expectedOrigin + "/v1/presence/" + row.host_id, {
         method: "GET",
         headers: { Authorization: "Bearer " + readerToken, Accept: "application/json" },
         mode: "same-origin", credentials: "omit", redirect: "error",
@@ -67,9 +67,10 @@ export function createDiscoveryClient({ expectedOrigin, identityStore, request =
     try {
       if (signal?.aborted) return outcome("CANCELED");
       if (response.redirected || response.type === "opaque" || response.type === "opaqueredirect" ||
-          response.url !== expectedOrigin + "/v1/endpoint/" + row.host_id) return outcome("SECURITY_ERROR");
-      // 404 intentionally hides whether the grant was revoked, the host
-      // does not exist, or presence expired. Never infer any one of these.
+          response.url !== expectedOrigin + "/v1/presence/" + row.host_id) return outcome("SECURITY_ERROR");
+      // Only the new authenticated presence lookup distinguishes offline.
+      // Unknown or revoked grants stay indistinguishable.
+      if (response.status === 204) return outcome("OFFLINE");
       if (response.status === 404) return outcome("NOT_DISCOVERABLE");
       if (response.status === 401) return outcome("UNAUTHORIZED");
       if (response.status === 429) return outcome("RATE_LIMITED");
