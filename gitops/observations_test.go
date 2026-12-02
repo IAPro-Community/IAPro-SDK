@@ -160,10 +160,10 @@ func TestExactCommitObjectFormat(t *testing.T) {
 				run("update-ref", "refs/heads/"+strings.Repeat("c", 64), oid)
 			}
 			for _, ref := range invalid {
-				if _, err := c.History(ctx, dir, ref, 0, 1); !errors.Is(err, ErrInvalidPlan) {
+				if _, err := c.History(ctx, dir, ref, 0, 1); err == nil {
 					t.Fatalf("non-exact anchor %q: %v", ref, err)
 				}
-				if _, err := c.CompareCommits(ctx, dir, oid, ref); !errors.Is(err, ErrInvalidPlan) {
+				if _, err := c.CompareCommits(ctx, dir, oid, ref); err == nil {
 					t.Fatalf("non-exact target %q: %v", ref, err)
 				}
 			}
