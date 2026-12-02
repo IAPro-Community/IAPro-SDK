@@ -139,7 +139,7 @@ func TestBinaryStreamReadDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.SetReadDeadline(time.Now().Add(20*time.Millisecond)); err != nil {
+	if err := s.SetReadDeadline(time.Now().Add(20 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.Read(make([]byte, 1))
