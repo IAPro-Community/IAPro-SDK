@@ -14,8 +14,10 @@ export async function mount({config,fragment,loadRuntime}) {
     const root=createRoot(document.getElementById("root"));
     root.render(h(RemoteMobileLauncher,{controller,productName:config.productName}));
     // Poll only local state to observe channel closure, not the registry.
-    const timer=setInterval(()=>{if(controller.getSnapshot().status==="ADMITTED")void controller.refresh();},2000);
+    const timer=setInterval(()=>controller.checkConnection(),2000);
     addEventListener("pagehide",()=>{clearInterval(timer);controller.dispose();root.unmount();},{once:true});
+    // A restored bfcache page has no live controller. Reload the stable URL.
+    addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
   } catch(error) {
     controller?.dispose();
     store.close();
