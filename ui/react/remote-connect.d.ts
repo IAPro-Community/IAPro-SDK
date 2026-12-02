@@ -7,7 +7,8 @@ export type RemoteConnectionActionKind = "ENABLE" | "DISABLE" | "PAIR" | "CANCEL
 export type RemotePairingActionKind = "APPROVE_PAIRING" | "REJECT_PAIRING" | "CANCEL_PAIRING";
 export type RemoteAction = { kind: RemoteConnectionActionKind } |
   { kind: RemotePairingActionKind; pairing_id: string } |
-  { kind: "REVOKE_DEVICE"; device_id: string };
+  { kind: "REVOKE_DEVICE"; device_id: string } |
+  { kind: "SELECT_MACHINE"; machine_id: string };
 export interface RemoteConnectionState {
   status: RemoteStatus;
   allowed_actions?: RemoteConnectionActionKind[];
@@ -33,7 +34,9 @@ export type RemoteLabels = Partial<Record<"title" | "disabled" | "starting" | "o
   "revoked" | "unsupported" | "error" | "unknown" | "enable" | "disable" |
   "pair" | "cancelPair" | "retry" | "disconnect" | "devices" | "empty" |
   "revoke" | "active" | "removed" | "pairing" | "compare" | "approve" |
-  "reject" | "role" | "waiting" | "expires" | "unknownDevice", string>>;
+  "reject" | "role" | "waiting" | "expires" | "unknownDevice" | "machines" | "noMachines" | "machineUnavailable" |
+  "onlinePresence" | "offlinePresence" | "unknownPresence" | "selectMachine" | "selectedMachine" |
+  "reconnectMessage" | "retryMessage", string>>;
 export interface RemoteDisplayProps {
   labels?: RemoteLabels;
   pending?: boolean;
@@ -42,3 +45,12 @@ export interface RemoteDisplayProps {
 export function RemoteConnectionStatus(props: RemoteDisplayProps & { state?: RemoteConnectionState }): ReactElement;
 export function RemotePairingPanel(props: RemoteDisplayProps & { pairing?: RemotePairing; pairingContent?: ReactNode }): ReactElement;
 export function RemoteDeviceList(props: RemoteDisplayProps & { devices?: readonly RemoteDevice[]; available?: boolean }): ReactElement;
+
+export interface RemoteMachine {
+  id: string;
+  label: string;
+  presence: "ONLINE" | "OFFLINE" | "UNKNOWN";
+  allowed_actions?: "SELECT_MACHINE"[];
+}
+export function RemoteMachinePicker(props: RemoteDisplayProps & { machines?: readonly RemoteMachine[]; selectedMachineId?: string; available?: boolean }): ReactElement;
+export function RemoteReconnectBanner(props: RemoteDisplayProps & { state?: RemoteConnectionState }): ReactElement | null;
