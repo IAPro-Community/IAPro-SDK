@@ -90,12 +90,17 @@ func (g *SessionGate) IssuePairingOffer(scope string) (PairingOffer, error) {
 		HostPublicKey: base64.RawURLEncoding.EncodeToString(g.hostKey), Scope: scope, ExpiresAt: expires}, nil
 }
 
-// CancelPairingOffer is a local owner operation. An already consumed offer
-// is handled by the pending approval lifecycle, not by recreating the offer.
+// CancelPairingOffer is a local owner operation. Also cancels pending approval for that offer; cannot undo a completed grant.
 func (g *SessionGate) CancelPairingOffer(id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.offers, id)
+	for p := range g.pending {
+		if p.offerID == id {
+			p.cancel()
+			_ = p.stream.Close()
+		}
+	}
 }
 
 // consumePairingOffer is called only after mutual TLS and context binding.
