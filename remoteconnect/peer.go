@@ -21,7 +21,7 @@ const (
 var (
 	ErrPeerProof    = errors.New("invalid or expired peer proof")
 	ErrPeerCapacity = errors.New("peer challenge capacity exhausted")
-	peerAudience    = regexp.MustCompile(`^https://[a-z0-9][a-z0-9.-]{0,251}[a-z0-9]$`)
+	peerAudience    = regexp.MustCompile(`^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
 // PeerContext binds a handshake to a verified discovery record, the configured
@@ -70,7 +70,7 @@ func NewPeerContext(endpoint Endpoint, hostKey, deviceKey ed25519.PublicKey, aud
 		return PeerContext{}, err
 	}
 	id, err := DeviceID(endpoint.HostID, deviceKey)
-	if err != nil || hostKey.Equal(deviceKey) || !peerAudience.MatchString(audience) ||
+	if err != nil || hostKey.Equal(deviceKey) || len(audience) > 261 || !peerAudience.MatchString(audience) ||
 		!validRegistryToken(clientNonce) || (purpose != PeerPair && purpose != PeerResume) {
 		return PeerContext{}, ErrPeerProof
 	}
@@ -106,7 +106,7 @@ func VerifyHostChallenge(c PeerChallenge, expected PeerContext, hostKey ed25519.
 	id, err := HostID(hostKey)
 	n := now.Unix()
 	if err != nil || c.Version != Version || c.HostID != id || c.PeerContext != expected ||
-		!validHostID(c.DeviceID) || !peerAudience.MatchString(c.Audience) ||
+		!validHostID(c.DeviceID) || len(c.Audience) > 261 || !peerAudience.MatchString(c.Audience) ||
 		ValidateQuickTunnelURL(c.URL) != nil || c.Sequence == 0 || c.Sequence > (1<<53)-1 ||
 		(c.Purpose != PeerPair && c.Purpose != PeerResume) ||
 		!validRegistryToken(c.ClientNonce) || !validRegistryToken(c.HostNonce) ||
