@@ -8,7 +8,7 @@ const url = origin + "/v1/endpoint/" + host;
 const fixture = { version: 1, host_id: host, url: "https://fixture.trycloudflare.com", sequence: 7 };
 function response(status, body = JSON.stringify(fixture), patch = {}) {
   const r = new Response(body, { status, headers: { "Content-Type": "application/json" } });
-  Object.defineProperty(r, "url", { value: url });
+  Object.defineProperty(r, "url", { value: url, configurable: true });
   for (const [key, value] of Object.entries(patch)) Object.defineProperty(r, key, { value });
   return r;
 }
