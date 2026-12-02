@@ -7,14 +7,14 @@ import qrcode from "qrcode-generator";
 // Caller supplies a ticking clock and discards the offer on expiry/revocation.
 export function RemotePairingQRCode({ offerURL, expectedOrigin, expiresAt, now, label = "Scan to pair a device", unavailableLabel = "Pairing code unavailable" }) {
   try {
-    if (typeof offerURL !== "string" || offerURL.length > 512 || !/^[\x21-\x7e]+$/.test(offerURL) ||
+    if (typeof offerURL !== "string" || offerURL.length > 1400 || !/^[\x21-\x7e]+$/.test(offerURL) ||
         !Number.isSafeInteger(now) || !Number.isSafeInteger(expiresAt) || now <= 0 ||
         expiresAt <= now || expiresAt - now > 300) throw new Error("invalid offer");
     const origin = new URL(expectedOrigin);
     const url = new URL(offerURL);
     if (origin.protocol !== "https:" || origin.origin !== expectedOrigin ||
         url.origin !== expectedOrigin || url.username || url.password || url.pathname !== "/" ||
-        url.search || url.hash.length <= 1 || offerURL !== expectedOrigin + "/" + url.hash) throw new Error("invalid offer");
+        url.search || !/^#rc1=[A-Za-z0-9_-]+$/.test(url.hash) || offerURL !== expectedOrigin + "/" + url.hash) throw new Error("invalid offer");
     // Auto-select QR version, medium error correction and 4-module quiet zone.
     const qr = qrcode(0, "M");
     qr.addData(offerURL, "Byte");
@@ -29,7 +29,7 @@ export function RemotePairingQRCode({ offerURL, expectedOrigin, expiresAt, now, 
     }
     // No raw offer in DOM attributes, links, alt text, external URLs or markup.
     return h("svg", { className: "iapro-remote-qr", viewBox: "0 0 " + size + " " + size,
-      width: 240, height: 240, role: "img", "aria-label": label, shapeRendering: "crispEdges" },
+      width: 360, height: 360, role: "img", "aria-label": label, shapeRendering: "crispEdges" },
       h("rect", { width: size, height: size, fill: "#fff" }),
       h("path", { d: path.join(""), fill: "#000" }));
   } catch {
