@@ -85,6 +85,9 @@ func (g *SessionGate) ResumeHandler(upgrade BinaryUpgrade, serve func(*RemoteSes
 			return
 		}
 		defer session.Close()
+		if session.confirmAdmission() != nil {
+			return
+		}
 		// The admission slots protect the pre-authentication phase only.
 		<-slots
 		reserved = false
