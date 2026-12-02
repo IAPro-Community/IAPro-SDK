@@ -65,7 +65,7 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
         const r=await client.pair(trustedOffer,{confirmed:true,signal:op.signal,
           onCode:code=>publish({status:"AWAITING_APPROVAL",code})});
         await reloadMachines();
-        publish({status:r.status,selected:r.status==="LOCAL_APPROVED"?trustedOffer.endpoint.host_id:null});
+        publish({status:op.signal.aborted && r.status !== "LOCAL_APPROVED" ? "RECONCILIATION_REQUIRED" : r.status,selected:r.status==="LOCAL_APPROVED"?trustedOffer.endpoint.host_id:null});
       });
     },
     resume(){
@@ -78,6 +78,7 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
         const client=await getPeer();
         if(op.signal.aborted){publish({status:"READY"});return;}
         const r=await client.resume(pin,{signal:op.signal});
+        if (op.signal.aborted) { client.close(); publish({status:"READY"}); return; }
         publish({status:r.status});
       });
     },
