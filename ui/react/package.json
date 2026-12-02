@@ -31,7 +31,8 @@
   ],
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc --noEmit --strict --skipLibCheck --lib ES2022,DOM index.d.ts remote-connect.d.ts remote-controller.d.mts remote-connect-context.d.ts remote-qr.d.ts remote-launcher.d.ts remote-mobile.d.ts"
+    "typecheck": "tsc --noEmit --strict --skipLibCheck --lib ES2022,DOM index.d.ts remote-connect.d.ts remote-controller.d.mts remote-connect-context.d.ts remote-qr.d.ts remote-launcher.d.ts remote-mobile.d.ts",
+    "build:launcher": "node build-launcher.mjs"
   },
   "peerDependencies": {
     "react": "^18.2.0 || ^19.0.0"
@@ -40,7 +41,8 @@
     "@types/react": "19.2.2",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "esbuild": "0.28.2"
   },
   "dependencies": {
     "qrcode-generator": "2.0.4"
