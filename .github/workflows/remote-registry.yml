@@ -23,3 +23,16 @@ jobs:
           node-version: '22'
       - run: node --check services/remote-registry/src/index.mjs
       - run: node --test services/remote-registry/test/*.test.mjs
+  browser-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute browser bridge conformance in Node Web Crypto
+        run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/misc/wasm/go_js_wasm_exec" ./remoteconnect -run '^TestBrowser' -count=1 -timeout=2m
