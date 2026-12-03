@@ -14,6 +14,8 @@
   "files": [
     "index.js",
     "index.d.ts",
+    "provider-actions.js",
+    "provider-actions.d.ts",
     "remote-connect.js",
     "remote-connect.d.ts",
     "remote-controller.mjs",
