@@ -50,3 +50,7 @@ References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite a
 ## Provider-backed commit suggestions
 
 `SuggestWithProvider` uses `providers.Registry.RunVerifiedReadOnly`, sharing host account verification, authorization and runtime admission instead of introducing a second provider client. It requires a fresh request, explicit disclosure approval for the fingerprint and exact prompt, and a provider adapter that declares no side effects. Host must enforce no-tool capability, budget, source disclosure and accounting. Output is bounded, validated and never executed; usage evidence remains available even for invalid proposals. Fixture tests exercise authorization denial, effectful adapter refusal and successful/invalid structured responses. No live provider or credentials used. Existing CLI adapters with side effects are deliberately ineligible; consumers must configure a truly tool-free model path. Semantic review is not automatic commit execution.
+
+## Branch lifecycle
+
+`ApplyBranch` implements explicit local branch creation (no checkout), clean-only switch to an existing unoccupied branch, and attachment of an existing branch to a new linked worktree. Plans bind current branch/HEAD and target OID and verify after execution. No remote guessing, force, deletion or ref rewrite. Host admission still owns workspace exclusion, destination authorization, hooks and configuration. The Nexus existing-branch attachment path can now migrate to this contract when consumer tests establish parity.
