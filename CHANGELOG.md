@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Nexus parity for runtime, classifier and flag normalization
+
+- `runtime.ResolveCommand` resolves npm-generated `.cmd` shims to their real `node.exe`/script target instead of routing the prompt through `cmd.exe`, and prefers `PATHEXT` candidates over an extensionless shim. Existing hosts keep the same launcher kinds.
+- `classifier.Classify` recognizes `RESOURCE_EXHAUSTED`, reached-usage-limit and provider upgrade/quota diagnostics, and parses quota-window resets (`resets in 167h58m45s`, `resets at 15:30`, `resets at 3pm`). A quota failure now carries `RetryAfter`/`ResetAt` when the provider declares a reset; retry hints remain overflow-safe.
+- Add `providers/spec.NormalizePreservingRepeatedArgs` for providers that accept repeatable native flags such as `--add-dir`; `Normalize` keeps deduplicating. Alias expansions no longer repeat the same flag.
+
 ## Unreleased — reset-aware scheduling
 
 - Add `quota.ModelGroup.ReplenishUrgencyAt`, `QuotaView.ReplenishUrgencyForTierAt/ForKeyAt` and `QuotaView.SchedulingPointsAt`: quota that resets soon is ranked first, an almost empty account never wins on urgency alone, and a group without a future reset time has urgency 0 (nothing is invented).
