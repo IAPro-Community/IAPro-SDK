@@ -58,3 +58,7 @@ References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite a
 ## Reconciliation of parallel SDK work
 
 Integrated PRs #22 (shared synchronous, single-use admission guard) and #23 (paginated exact-OID history, local branches and file-level comparison), preserving their original commits. All local Git mutation paths, provider verified execution (including read-only semantic suggestions) and profile mutations use the same admission guard. Late/missing/duplicate invocations are rejected and effect errors cannot be swallowed by a host. The guard does not establish host exclusion. History has a single canonical paginated API; see [Git read models](GIT_OBSERVATIONS.md). Commit endpoints validate exact object identity and repository hash format; no moving ref or hex-shaped alias is accepted. Final integrated CI and consumer validation remain separate.
+
+## Partial staging
+
+`ReviewHunks` and `ApplyHunks` support selected textual hunks of an existing regular tracked file, using exact observed branch, HEAD, staged index and full scoped patch. The caller supplies only issued hunk IDs; the SDK regenerates the patch under the shared synchronous admission guard, checks it with Git, and applies or reverses it in the index only. Binary files, renames, adds/deletes, mode changes and submodules require whole-file operations. External writers are excluded only by cooperating host policy; stale previews are rejected. No arbitrary client patch or working-tree overwrite is accepted. Hunk-based AI grouping across multiple files remains separate.
