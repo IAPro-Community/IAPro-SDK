@@ -1,0 +1,32 @@
+{
+  "host_public": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "device_public": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+  "device_seed": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+  "endpoint": {
+    "version": 1,
+    "host_id": "Vkdap1RjR0wChd9dvyvKtz2mUTWIOem3dIGy6rEHcIw",
+    "url": "https://fixture.trycloudflare.com",
+    "sequence": 7,
+    "issued_at": 1800000000,
+    "expires_at": 1800000900,
+    "signature": "oZH1BmAmoO1ewGVh0gfrsQffAGLw_do98sI3VGmRrHOiQHVfKc1RwKFvVZyWVuXM-WhkcAYplrlS-rBTqnslCA"
+  },
+  "challenge": {
+    "version": 1,
+    "audience": "https://connect.example.org",
+    "host_id": "Vkdap1RjR0wChd9dvyvKtz2mUTWIOem3dIGy6rEHcIw",
+    "device_id": "RsXoVrUMZBeQSltrQlC5tBImCWgtUjIsGQ9fDfuyDdM",
+    "url": "https://fixture.trycloudflare.com",
+    "sequence": 7,
+    "purpose": "resume",
+    "client_nonce": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "host_nonce": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+    "issued_at": 1800000000,
+    "expires_at": 1800000060,
+    "signature": "9LBSD3jEzdn8cIJeCfcetu2QVpTvbECEmjnolyH9JBFtTQzF-XUALrrKO0Uu-WxhgbAoqQ2XFqLvsNWi_1nmAQ"
+  },
+  "proof": {
+    "host_nonce": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+    "signature": "sKEo3LL4M7ftGnH6MktR0kpYdwDnLkBy7Tpkz6VWAzx7uRsXJ2tG4inM04JvFjEuWVaIe4_RP7t7KxvLOkfmBg"
+  }
+}

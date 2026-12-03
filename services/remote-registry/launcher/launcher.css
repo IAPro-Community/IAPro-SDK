@@ -1,0 +1,14 @@
+:root{font-family:system-ui,sans-serif;color:#17202a;background:#f6f7f9;color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh}
+main{max-width:42rem;margin:auto;padding:1.25rem}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+section{margin-block:1rem;padding:1rem;border:1px solid #89929d;border-radius:.75rem;background:Canvas;color:CanvasText}
+h1{font-size:1.4rem}h2{font-size:1.1rem}h3{font-size:1rem}
+button{font:inherit;min-height:44px;padding:.65rem 1rem;margin:.25rem;border:1px solid #89929d;border-radius:.4rem;cursor:pointer}
+button:disabled{cursor:default;opacity:.65}
+button:focus-visible,a:focus-visible{outline:3px solid #4179cc;outline-offset:3px}
+ul{padding-inline-start:1.25rem}
+.iapro-remote-qr{max-width:100%;height:auto}
+.iapro-remote-verification-code{font-size:1.7rem;letter-spacing:.15em;font-variant-numeric:tabular-nums}
+@media(prefers-color-scheme:dark){:root{background:#15191e;color:#eee}}
