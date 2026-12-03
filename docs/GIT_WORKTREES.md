@@ -70,3 +70,7 @@ Integrated PRs #22 (shared synchronous, single-use admission guard) and #23 (pag
 ## Explicit history operations
 
 `ApplyHistory` supports a single non-root, non-merge commit cherry-pick or revert on a clean checkout with an immutable recovery checkpoint of the approved HEAD. Revert requires target ancestry. Both operations preserve normal Git hooks and require host exclusion/admission. Conflicts remain for explicit reconciliation; no automatic abort, reset, force or retry. History rewrites (rebase, squash, amend, fixup) and stash lifecycle are still separate work.
+
+## Project policy and local secret hints
+
+`EvaluatePolicy` evaluates host-owned protected refs, allowed branch prefixes, conventional subjects, issue linkage and a fingerprint-bound independent secret review. It remains preflight; project policy must be revalidated inside host admission. `ScanAddedSecrets` runs bounded local heuristics for added lines (private-key markers, common GitHub/AWS identifiers and credential assignments) and returns rule/line only, never matching values. Binary/oversized/invalid inputs are incomplete. This does not replace a vetted secret scanner or authorize model disclosure.
