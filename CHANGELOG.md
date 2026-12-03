@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — shared capacity pacing, measured-percent predicate and multi-home PATH
+
+- Add `capacity.DetermineCollectionInterval`: degraded states poll faster, failures back off, low-power hosts poll rarely and a probe floor is always honored. The host keeps the polling loop.
+- Add `quota.HasMeasuredPercent` so hosts share the rule that decides whether a usage status carries an exact percentage (`LIVE`, `CACHED`, `ESTIMATED`, `RATE_LIMITED`).
+- Add `runtime.EnhancedPATHForHomes`: `EnhancedPATH` with explicit home directories in priority order, so a host can keep its real toolchain ahead of an isolated profile home.
+
 ## Unreleased — Nexus parity for runtime, classifier and flag normalization
 
 - `runtime.ResolveCommand` resolves npm-generated `.cmd` shims to their real `node.exe`/script target instead of routing the prompt through `cmd.exe`, and prefers `PATHEXT` candidates over an extensionless shim. Existing hosts keep the same launcher kinds.
