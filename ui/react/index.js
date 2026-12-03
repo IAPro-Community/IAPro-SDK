@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { createElement as h } from "react";
+import { getProfileActionKinds } from "./provider-actions.js";
+export { getProfileActionKinds } from "./provider-actions.js";
 
 const defaults = Object.freeze({
   control: "AI Control",
@@ -119,23 +121,13 @@ export function ProviderManager({ catalog = [], profiles = [], labels, pending =
         button("CREATE", l.create, null, entry.id))) : null),
     profiles.length === 0 ? h("p", null, l.empty) : h("ul", null, profiles.map((profile) => {
       const entry = byID.get(profile.provider);
-      const allowed = new Set(profile.allowed_actions || []);
-      // Revision is an opaque decimal string, never a JS number; large CAS
-      // generations must not lose precision in browser transports.
-      const actionable = available && entry && typeof profile.revision === "string" && /^[1-9][0-9]*$/.test(profile.revision);
-      const caps = entry?.capabilities || {};
       const state = !profile.enabled ? l.disabled
         : profile.state === "AUTHENTICATED" ? l.authenticated
         : profile.state === "SIGNED_OUT" ? l.signedOut : l.unverified;
-      const actions = [];
-      if (actionable) {
-        if (allowed.has("EDIT")) actions.push(button("EDIT", l.edit, profile));
-        if (profile.enabled && allowed.has("DISABLE")) actions.push(button("DISABLE", l.disable, profile));
-        if (!profile.enabled && allowed.has("ENABLE")) actions.push(button("ENABLE", l.enable, profile));
-        if (profile.enabled && caps.login && allowed.has("LOGIN")) actions.push(button("LOGIN", l.login, profile));
-        if (caps.logout && allowed.has("LOGOUT")) actions.push(button("LOGOUT", l.logout, profile));
-        if (profile.enabled && allowed.has("REFRESH")) actions.push(button("REFRESH", l.refresh, profile));
-      }
+      const actionLabels = { EDIT: l.edit, DISABLE: l.disable, ENABLE: l.enable,
+        LOGIN: l.login, LOGOUT: l.logout, REFRESH: l.refresh };
+      const actions = getProfileActionKinds(profile, entry, available).map((kind) =>
+        button(kind, actionLabels[kind], profile));
       return h("li", { key: JSON.stringify([profile.provider, profile.id]) },
         h("h3", null, profile.label),
         h("p", null, entry?.display_name || profile.provider, " · ", state),
@@ -143,3 +135,14 @@ export function ProviderManager({ catalog = [], profiles = [], labels, pending =
     })),
   );
 }
+
+export { RemoteConnectionStatus, RemotePairingPanel, RemoteDeviceList, RemoteMachinePicker, RemoteReconnectBanner } from "./remote-connect.js";
+
+export { createRemoteConnectController } from "./remote-controller.mjs";
+export { RemoteConnectProvider, useRemoteConnect } from "./remote-connect-context.js";
+
+export { RemotePairingQRCode } from "./remote-qr.js";
+
+export { RemoteConnectLauncher } from "./remote-launcher.js";
+
+export { RemoteMobileLauncher } from "./remote-mobile.js";
