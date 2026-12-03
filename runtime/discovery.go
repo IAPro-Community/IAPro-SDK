@@ -60,10 +60,21 @@ func LookPath(name string) (string, error) {
 // user directories, and standard system paths.
 func EnhancedPATH(extraDirs ...string) string {
 	home, _ := os.UserHomeDir()
+	return EnhancedPATHForHomes([]string{home}, extraDirs...)
+}
+
+// EnhancedPATHForHomes is EnhancedPATH with explicit home directories in
+// priority order. A host may pass its real home before an isolated profile
+// home so host-installed binaries are never shadowed by stale copies.
+func EnhancedPATHForHomes(homes []string, extraDirs ...string) string {
 	var candidates []string
 	candidates = append(candidates, extraDirs...)
 
-	if home != "" {
+	for _, home := range homes {
+		home = strings.TrimSpace(home)
+		if home == "" {
+			continue
+		}
 		candidates = append(candidates,
 			filepath.Join(home, ".local", "bin"),
 			filepath.Join(home, ".bun", "bin"),
