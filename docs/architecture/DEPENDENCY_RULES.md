@@ -1,3 +1,5 @@
 # Dependency rules — proposed gate #36
 SDK must not import Nexus/Calango, depend on their databases, or embed their business policies. Host adapters may depend on SDK. Pin immutable versions; no local replace in releases. Preserve Go 1.23 and stdlib-only slice until approved ADR. Record license and provenance before extraction.
 CI: enforce import boundary, exact-version consumer tests, gofmt/vet/race/native matrix, TS checks and conformance. Clone detectors and AST comparisons are advisory until reviewed; exclude generated/vendor/test fixtures with explicit reasons. Do not treat matching names as proof of duplicate behavior. Add consumer-side forbidden legacy paths/symbols only after migration; require reviewed, expiring exceptions. No CI weakening to achieve green.
+
+Executable initial gate: `go test ./architecture` scans first-party Go imports, including build-tagged files, rejecting Nexus/Calango module imports. It does not prove semantic absence of duplicates or enforce consumer-side boundaries; generated fixtures/third-party directories are excluded. The existing CI `go test ./...` will execute it after integration.
