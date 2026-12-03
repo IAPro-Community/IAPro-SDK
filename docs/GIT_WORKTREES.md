@@ -66,3 +66,7 @@ Integrated PRs #22 (shared synchronous, single-use admission guard) and #23 (pag
 ## Recovery and operation journal
 
 `CreateCheckpoint` records an exact committed HEAD in a new `refs/iapro/recovery/<id>` reference via compare-and-swap against the absent ref. It never overwrites a checkpoint or saves uncommitted data. `Checkpoint` resolves the preserved commit, which can be recovered using an admitted new branch/worktree without resetting the current checkout. Retention/deletion must be explicit host policy. `RunJournaled` reserves an operation ID through a durable host `JournalStore` before an already-admitted effect and records success or uncertainty afterward, including canceled requests. Duplicate IDs and pending/uncertain results require reconciliation, never automatic replay. The SDK supplies the protocol and concurrency fixture tests, not a host database implementation. Recovery is limited to committed checkpoints; no general undo or dirty-worktree restoration is implied.
+
+## Explicit history operations
+
+`ApplyHistory` supports a single non-root, non-merge commit cherry-pick or revert on a clean checkout with an immutable recovery checkpoint of the approved HEAD. Revert requires target ancestry. Both operations preserve normal Git hooks and require host exclusion/admission. Conflicts remain for explicit reconciliation; no automatic abort, reset, force or retry. History rewrites (rebase, squash, amend, fixup) and stash lifecycle are still separate work.
