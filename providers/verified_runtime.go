@@ -36,6 +36,21 @@ type RuntimePorts struct {
 // provider support and a host-persisted binding. It never retries or switches
 // accounts. It does not make existing consumer paths use this boundary.
 func (r *Registry) RunVerified(ctx context.Context, req RunRequest, ports RuntimePorts, emit func(Event) error) (RunResult, error) {
+	return r.runVerified(ctx, req, ports, emit, false)
+}
+
+// RunVerifiedReadOnly uses the same admission, identity and budget boundary as
+// RunVerified but requires a fresh session and an adapter declaring no side
+// effects. The host must additionally enforce tool and disclosure policy;
+// the declaration alone is not a sandbox.
+func (r *Registry) RunVerifiedReadOnly(ctx context.Context, req RunRequest, ports RuntimePorts, emit func(Event) error) (RunResult, error) {
+	if req.SessionID != "" {
+		return RunResult{}, ErrRunDenied
+	}
+	return r.runVerified(ctx, req, ports, emit, true)
+}
+
+func (r *Registry) runVerified(ctx context.Context, req RunRequest, ports RuntimePorts, emit func(Event) error, readOnly bool) (RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RunResult{}, err
 	}
@@ -54,6 +69,9 @@ func (r *Registry) RunVerified(ctx context.Context, req RunRequest, ports Runtim
 	execution, ok := entry.Adapter.(ExecutionProvider)
 	if !ok {
 		return RunResult{}, ErrUnsupported
+	}
+	if readOnly && execution.MayHaveSideEffects() {
+		return RunResult{}, ErrRunDenied
 	}
 	var result RunResult
 	called := false
