@@ -62,10 +62,14 @@ func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, e
 // run preserves the exit status for commands whose documented nonzero result
 // is a domain outcome. Other callers should use read.
 func (c Client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return c.runBounded(ctx, dir, 5*time.Second, args...)
+}
+
+func (c Client) runBounded(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, error) {
 	if !filepath.IsAbs(dir) || c.Command == nil {
 		return nil, ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := c.Command(ctx, "git", args...)
 	if cmd == nil {
