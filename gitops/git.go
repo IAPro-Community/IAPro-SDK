@@ -38,16 +38,30 @@ type Worktree struct {
 	Prunable bool   `json:"prunable"`
 }
 
-type limitedBuffer struct{ buf bytes.Buffer }
+type limitedBuffer struct {
+	buf      bytes.Buffer
+	exceeded bool
+}
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if len(p) > maxOutput-b.buf.Len() {
+		b.exceeded = true
 		return 0, ErrUnavailable
 	}
 	return b.buf.Write(p)
 }
 
 func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	out, err := c.run(ctx, dir, args...)
+	if err != nil {
+		return nil, errors.Join(ErrUnavailable, ctx.Err())
+	}
+	return out, nil
+}
+
+// run preserves the exit status for commands whose documented nonzero result
+// is a domain outcome. Other callers should use read.
+func (c Client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	if !filepath.IsAbs(dir) || c.Command == nil {
 		return nil, ErrUnavailable
 	}
@@ -61,10 +75,14 @@ func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, e
 	cmd.WaitDelay = time.Second
 	var out limitedBuffer
 	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, errors.Join(ErrUnavailable, ctx.Err())
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	return out.buf.Bytes(), nil
+	if out.exceeded {
+		return nil, ErrUnavailable
+	}
+	return out.buf.Bytes(), err
 }
 
 // Status returns nil on failure; only an empty successful result is clean.
