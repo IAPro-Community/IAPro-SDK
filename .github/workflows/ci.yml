@@ -70,4 +70,11 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build:launcher
-      - run: npm pack --dry-run
+      - run: node pack-smoke.mjs "${{ runner.temp }}/sdk-react-dist"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: sdk-react-${{ github.sha }}
+          path: ${{ runner.temp }}/sdk-react-dist/
+          if-no-files-found: error
+          retention-days: 30
