@@ -1,6 +1,6 @@
 # Git & worktree infrastructure
 
-Status: first read-only slice; not a complete Git manager.
+Status: shared operational primitives and advisory Git intelligence; not a complete Git manager.
 
 The SDK owns reusable Git observations and future deterministic plans. Nexus and Calango retain workspace authorization, agent lifecycle, runtime coordination, user approvals, persistence, credentials and UI. No editor is in scope. No second orchestrator or required daemon.
 
@@ -32,3 +32,7 @@ References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite a
 ## Conservative worktree cleanup
 
 `RemoveWorktree` requires host admission with no active users/agents, exact paths, observed HEAD and an authorized integration commit. It verifies linked non-primary registration, no lock/prunable/detached state, no operation in progress, no tracked/untracked/ignored changes and ancestry to the integration commit. No force/prune or branch deletion. Squash/rebase integrations without ancestry proof are refused; the host must provide a separately reviewed recovery workflow. The host remains responsible for filesystem identity and exclusion during the operation.
+
+## Shared review and advisory intelligence
+
+`Repository`, `Diff`, `Refs`, `History` and `Compare` provide canonical checkout observations, scoped tracked-file patches, cached refs, bounded commit history and exact-OID divergence. `AdviseSync` requires host-proven fresh upstream and clean state; it does not fetch or mutate. `SuggestBranch` provides an ASCII candidate, not permission to create a branch. `ParseCommitProposal` accepts strict JSON containing an observed staged fingerprint and complete, disjoint whole-file groups with Conventional Commits subjects. The host must obtain status and preview under its own lease, authorize disclosure, use the existing verified provider runtime and apply budget/tool restrictions before any inference. The parser never invokes an AI or executes a proposal; semantic correctness, secret screening, project-specific conventions, rename source handling and separate staged review/approval are still host responsibilities. Hunk grouping, remote operations, merge preview, recovery and recipes remain pending. No new dependencies.
