@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
@@ -57,22 +56,11 @@ func (c Client) ApplySync(ctx context.Context, plan SyncPlan, admit SyncAdmissio
 	default:
 		return ErrInvalidPlan
 	}
-	var entered atomic.Bool
-	var result error
-	err := admit(ctx, plan, func() error {
-		if !entered.CompareAndSwap(false, true) {
-			return ErrInvalidPlan
-		}
-		result = c.applySync(ctx, plan)
-		return result
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, plan, effect)
+	}, func() error {
+		return c.applySync(ctx, plan)
 	})
-	if err != nil {
-		return err
-	}
-	if !entered.Load() {
-		return ErrInvalidPlan
-	}
-	return result
 }
 
 func (c Client) applySync(ctx context.Context, plan SyncPlan) error {
@@ -101,9 +89,8 @@ func (c Client) applySync(ctx context.Context, plan SyncPlan) error {
 	}
 	var args []string
 	if plan.Action == FastForward {
-		kind, err := c.read(ctx, plan.Directory, "cat-file", "-t", plan.Target)
-		if err != nil || strings.TrimSpace(string(kind)) != "commit" {
-			return ErrInvalidPlan
+		if err := c.requireCommit(ctx, plan.Directory, plan.Target); err != nil {
+			return err
 		}
 		if _, err := c.read(ctx, plan.Directory, "merge-base", "--is-ancestor", head, plan.Target); err != nil {
 			return ErrInvalidPlan

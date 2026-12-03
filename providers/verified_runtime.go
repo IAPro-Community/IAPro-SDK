@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/IAPro-Community/IAPro-SDK/internal/admission"
 )
 
 var ErrRunDenied = errors.New("provider run not authorized")
@@ -21,7 +23,7 @@ type SessionBinding struct {
 
 // RuntimePorts must implement authorization (including model, workspace,
 // tools and budget), durable admission and fresh verification. WithAdmission
-// executes the callback at most once, holds the fence through host ledger
+// executes the callback synchronously at most once, holds the fence through host ledger
 // finalization and retains it on ambiguous outcomes. A successful return from
 // a provider process alone does not prove descendant quiescence.
 type RuntimePorts struct {
@@ -74,12 +76,9 @@ func (r *Registry) runVerified(ctx context.Context, req RunRequest, ports Runtim
 		return RunResult{}, ErrRunDenied
 	}
 	var result RunResult
-	called := false
-	err := ports.WithAdmission(ctx, req, func(locked context.Context) error {
-		if called {
-			return ErrRunDenied
-		}
-		called = true
+	err := admission.Run(ErrRunDenied, func(callback func(context.Context) error) error {
+		return ports.WithAdmission(ctx, req, callback)
+	}, func(locked context.Context) error {
 		if err := locked.Err(); err != nil {
 			return err
 		}
@@ -116,8 +115,5 @@ func (r *Registry) runVerified(ctx context.Context, req RunRequest, ports Runtim
 		result, err = execution.Run(locked, req, emit)
 		return err
 	})
-	if err == nil && !called {
-		return RunResult{}, ErrRunDenied
-	}
 	return result, err
 }

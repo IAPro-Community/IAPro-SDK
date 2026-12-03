@@ -55,8 +55,8 @@ func TestRepositoryReviewAndSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := c.History(ctx, dir, head, 2)
-	if err != nil || len(history) != 2 || history[0].OID != head || len(history[0].Parents) != 1 || history[0].Parents[0] != base {
+	history, err := c.History(ctx, dir, head, 0, 2)
+	if err != nil || len(history.Commits) != 2 || history.Commits[0].OID != head || len(history.Commits[0].Parents) != 1 || history.Commits[0].Parents[0] != base {
 		t.Fatalf("history: %+v %v", history, err)
 	}
 	refs, err := c.Refs(ctx, dir)

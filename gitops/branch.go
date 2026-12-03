@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 )
 
 type BranchAction string
@@ -53,22 +52,11 @@ func (c Client) ApplyBranch(ctx context.Context, plan BranchPlan, admit BranchAd
 	default:
 		return ErrInvalidPlan
 	}
-	var entered atomic.Bool
-	var result error
-	err := admit(ctx, plan, func() error {
-		if !entered.CompareAndSwap(false, true) {
-			return ErrInvalidPlan
-		}
-		result = c.applyBranch(ctx, plan)
-		return result
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, plan, effect)
+	}, func() error {
+		return c.applyBranch(ctx, plan)
 	})
-	if err != nil {
-		return err
-	}
-	if !entered.Load() {
-		return ErrInvalidPlan
-	}
-	return result
 }
 
 func (c Client) applyBranch(ctx context.Context, plan BranchPlan) error {
@@ -90,9 +78,8 @@ func (c Client) applyBranch(ctx context.Context, plan BranchPlan) error {
 	if _, err := c.read(ctx, plan.Directory, "check-ref-format", targetRef); err != nil {
 		return ErrInvalidPlan
 	}
-	kind, err := c.read(ctx, plan.Directory, "cat-file", "-t", plan.Target)
-	if err != nil || strings.TrimSpace(string(kind)) != "commit" {
-		return ErrInvalidPlan
+	if err := c.requireCommit(ctx, plan.Directory, plan.Target); err != nil {
+		return err
 	}
 	if plan.Action != CreateBranch {
 		target, err := c.read(ctx, plan.Directory, "rev-parse", "--verify", targetRef)
