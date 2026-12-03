@@ -21,10 +21,12 @@ type MergePreview struct {
 // drivers. Call only in a host-authorized trusted repository under its lease.
 // Unrelated histories and unsupported Git versions fail closed.
 func (c Client) PreviewMerge(ctx context.Context, dir, left, right string) (MergePreview, error) {
-	if !validOID(left) || !validOID(right) {
-		return MergePreview{}, ErrInvalidPlan
+	for _, oid := range []string{left, right} {
+		if err := c.requireCommit(ctx, dir, oid); err != nil {
+			return MergePreview{}, err
+		}
 	}
-	out, err := c.run(ctx, dir, "merge-tree", "--write-tree", "--no-messages", left, right)
+	out, err := c.run(ctx, dir, "--no-replace-objects", "merge-tree", "--write-tree", "--no-messages", left, right)
 	conflict := false
 	if err != nil {
 		var exit *exec.ExitError

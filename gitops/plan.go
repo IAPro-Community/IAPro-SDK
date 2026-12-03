@@ -8,7 +8,6 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 )
 
 var (
@@ -113,22 +112,11 @@ func (c Client) CreateWorktree(ctx context.Context, plan WorktreeCreatePlan, adm
 		strings.ContainsAny(plan.Branch, "\x00\r\n") {
 		return ErrInvalidPlan
 	}
-	var entered atomic.Bool
-	var result error
-	err := admit(ctx, plan, func() error {
-		if !entered.CompareAndSwap(false, true) {
-			return ErrInvalidPlan
-		}
-		result = c.createWorktree(ctx, plan)
-		return result
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, plan, effect)
+	}, func() error {
+		return c.createWorktree(ctx, plan)
 	})
-	if err != nil {
-		return err
-	}
-	if !entered.Load() {
-		return ErrInvalidPlan
-	}
-	return result
 }
 
 func (c Client) createWorktree(ctx context.Context, plan WorktreeCreatePlan) error {
@@ -138,9 +126,8 @@ func (c Client) createWorktree(ctx context.Context, plan WorktreeCreatePlan) err
 	if _, err := c.read(ctx, plan.Source, "check-ref-format", "refs/heads/"+plan.Branch); err != nil {
 		return ErrInvalidPlan
 	}
-	kind, err := c.read(ctx, plan.Source, "cat-file", "-t", plan.Base)
-	if err != nil || strings.TrimSpace(string(kind)) != "commit" {
-		return ErrInvalidPlan
+	if err := c.requireCommit(ctx, plan.Source, plan.Base); err != nil {
+		return err
 	}
 	if _, err := c.read(ctx, plan.Source, "worktree", "add", "-b", plan.Branch, "--", plan.Destination, plan.Base); err != nil {
 		return errors.Join(ErrUncertain, err)

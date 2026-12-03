@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/IAPro-Community/IAPro-SDK/internal/admission"
 )
 
 var ErrRunDenied = errors.New("provider run not authorized")
@@ -21,7 +23,7 @@ type SessionBinding struct {
 
 // RuntimePorts must implement authorization (including model, workspace,
 // tools and budget), durable admission and fresh verification. WithAdmission
-// executes the callback at most once, holds the fence through host ledger
+// executes the callback synchronously at most once, holds the fence through host ledger
 // finalization and retains it on ambiguous outcomes. A successful return from
 // a provider process alone does not prove descendant quiescence.
 type RuntimePorts struct {
@@ -36,6 +38,21 @@ type RuntimePorts struct {
 // provider support and a host-persisted binding. It never retries or switches
 // accounts. It does not make existing consumer paths use this boundary.
 func (r *Registry) RunVerified(ctx context.Context, req RunRequest, ports RuntimePorts, emit func(Event) error) (RunResult, error) {
+	return r.runVerified(ctx, req, ports, emit, false)
+}
+
+// RunVerifiedReadOnly uses the same admission, identity and budget boundary as
+// RunVerified but requires a fresh session and an adapter declaring no side
+// effects. The host must additionally enforce tool and disclosure policy;
+// the declaration alone is not a sandbox.
+func (r *Registry) RunVerifiedReadOnly(ctx context.Context, req RunRequest, ports RuntimePorts, emit func(Event) error) (RunResult, error) {
+	if req.SessionID != "" {
+		return RunResult{}, ErrRunDenied
+	}
+	return r.runVerified(ctx, req, ports, emit, true)
+}
+
+func (r *Registry) runVerified(ctx context.Context, req RunRequest, ports RuntimePorts, emit func(Event) error, readOnly bool) (RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RunResult{}, err
 	}
@@ -55,13 +72,13 @@ func (r *Registry) RunVerified(ctx context.Context, req RunRequest, ports Runtim
 	if !ok {
 		return RunResult{}, ErrUnsupported
 	}
+	if readOnly && execution.MayHaveSideEffects() {
+		return RunResult{}, ErrRunDenied
+	}
 	var result RunResult
-	called := false
-	err := ports.WithAdmission(ctx, req, func(locked context.Context) error {
-		if called {
-			return ErrRunDenied
-		}
-		called = true
+	err := admission.Run(ErrRunDenied, func(callback func(context.Context) error) error {
+		return ports.WithAdmission(ctx, req, callback)
+	}, func(locked context.Context) error {
 		if err := locked.Err(); err != nil {
 			return err
 		}
@@ -98,8 +115,5 @@ func (r *Registry) RunVerified(ctx context.Context, req RunRequest, ports Runtim
 		result, err = execution.Run(locked, req, emit)
 		return err
 	})
-	if err == nil && !called {
-		return RunResult{}, ErrRunDenied
-	}
 	return result, err
 }

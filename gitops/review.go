@@ -103,49 +103,6 @@ func (c Client) Refs(ctx context.Context, dir string) ([]Ref, error) {
 	return refs, nil
 }
 
-type HistoryEntry struct {
-	OID       string   `json:"oid"`
-	Parents   []string `json:"parents"`
-	Timestamp int64    `json:"timestamp"`
-	Subject   string   `json:"subject"`
-}
-
-// History is limited and tied to an exact commit. Subjects are untrusted data.
-func (c Client) History(ctx context.Context, dir, oid string, limit int) ([]HistoryEntry, error) {
-	if !validOID(oid) || limit < 1 || limit > 500 {
-		return nil, ErrInvalidPlan
-	}
-	out, err := c.read(ctx, dir, "log", "--no-show-signature", "-z", "--format=%H%x00%P%x00%ct%x00%s", "--max-count="+strconv.Itoa(limit), oid, "--")
-	if err != nil {
-		return nil, err
-	}
-	entries := make([]HistoryEntry, 0)
-	if len(out) == 0 {
-		return entries, nil
-	}
-	if out[len(out)-1] != 0 {
-		return nil, ErrUnavailable
-	}
-	fields := strings.Split(string(out[:len(out)-1]), "\x00")
-	if len(fields)%4 != 0 {
-		return nil, ErrUnavailable
-	}
-	for i := 0; i < len(fields); i += 4 {
-		ts, err := strconv.ParseInt(fields[i+2], 10, 64)
-		if err != nil || !validOID(fields[i]) {
-			return nil, ErrUnavailable
-		}
-		parents := strings.Fields(fields[i+1])
-		for _, parent := range parents {
-			if !validOID(parent) {
-				return nil, ErrUnavailable
-			}
-		}
-		entries = append(entries, HistoryEntry{OID: fields[i], Parents: parents, Timestamp: ts, Subject: fields[i+3]})
-	}
-	return entries, nil
-}
-
 type Divergence struct {
 	Ahead  int `json:"ahead"`
 	Behind int `json:"behind"`
@@ -154,10 +111,12 @@ type Divergence struct {
 // Compare computes counts between exact commits, using local objects only.
 // The host must establish upstream freshness before recommending sync.
 func (c Client) Compare(ctx context.Context, dir, local, upstream string) (Divergence, error) {
-	if !validOID(local) || !validOID(upstream) {
-		return Divergence{}, ErrInvalidPlan
+	for _, oid := range []string{local, upstream} {
+		if err := c.requireCommit(ctx, dir, oid); err != nil {
+			return Divergence{}, err
+		}
 	}
-	out, err := c.read(ctx, dir, "rev-list", "--left-right", "--count", local+"..."+upstream, "--")
+	out, err := c.read(ctx, dir, "--no-replace-objects", "rev-list", "--left-right", "--count", local+"..."+upstream, "--")
 	if err != nil {
 		return Divergence{}, err
 	}
