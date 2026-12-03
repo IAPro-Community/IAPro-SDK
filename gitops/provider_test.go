@@ -23,7 +23,7 @@ func (p *commitProviderFixture) Detect(context.Context) (providers.Detection, er
 	return providers.Detection{Installed: true}, nil
 }
 func (p *commitProviderFixture) Capabilities() model.Capabilities { return model.Capabilities{} }
-func (p *commitProviderFixture) MayHaveSideEffects() bool        { return p.effectful }
+func (p *commitProviderFixture) MayHaveSideEffects() bool         { return p.effectful }
 func (p *commitProviderFixture) Run(_ context.Context, _ providers.RunRequest, emit func(providers.Event) error) (providers.RunResult, error) {
 	p.calls++
 	tokens := int64(42)
