@@ -164,3 +164,33 @@ func TestQuotaFailureCarriesResetAt(t *testing.T) {
 		t.Fatalf("reset window = %v, want within (0, 168h]", delta)
 	}
 }
+
+func TestProviderResetClocksAndMalformedHints(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A local 15:30 reset on the next day is 21h30m away across spring DST.
+	now := time.Date(2026, time.March, 7, 17, 0, 0, 0, loc)
+	tests := []struct {
+		input string
+		want  time.Duration
+	}{
+		{"resets at 15:30", 21*time.Hour + 30*time.Minute},
+		{"resets at 3 pm", 21 * time.Hour},
+		{"resets at 12:345; retry in 10s", 10 * time.Second},
+		{"resets at 13pm", 0},
+		{"resets at 0 am", 0},
+		{"resets at 24:00", 0},
+		{"resets in 2hours; retry in 15s", 15 * time.Second},
+		{"resets in 5h30ms; retry in 8s", 8 * time.Second},
+		{"resets in 2H30M.", 2*time.Hour + 30*time.Minute},
+	}
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			if got := extractRetryDurationAt(tc.input, now); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -64,8 +64,8 @@ var (
 	// duration ("resets in 5h30m"). resetAbsoluteTimeRegex matches a clock
 	// time ("resets at 15:30" or "resets at 3pm"), which is resolved against
 	// the local day and rolls to tomorrow when the instant has already passed.
-	resetCompoundRegex     = regexp.MustCompile(`(?i)resets?\s+in\s+((?:\d+h)?(?:\d+m)?(?:\d+s)?)`)
-	resetAbsoluteTimeRegex = regexp.MustCompile(`(?i)resets?\s+(?:at|@)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?`)
+	resetCompoundRegex     = regexp.MustCompile(`(?i)\bresets?\s+in\s+((?:\d+h)?(?:\d+m)?(?:\d+s)?)\b`)
+	resetAbsoluteTimeRegex = regexp.MustCompile(`(?i)\bresets?\s+(?:at|@)\s+(\d{1,2})(?::(\d{2}))?(?:[ \t]*(am|pm))?(?:$|[[:space:],.;)\]}!?])`)
 )
 
 // Classify inspects an error and output log to determine the failure kind and retry parameters.
@@ -176,18 +176,25 @@ func classifyText(combined string) model.Failure {
 // messages. Provider quota-window resets are parsed before ordinary retry
 // hints, because they describe the real replenishment instant.
 func ExtractRetryDuration(s string) time.Duration {
-	if match := resetCompoundRegex.FindStringSubmatch(s); len(match) > 1 && strings.TrimSpace(match[1]) != "" {
-		if duration, err := time.ParseDuration(match[1]); err == nil && duration > 0 {
+	return extractRetryDurationAt(s, time.Now())
+}
+
+func extractRetryDurationAt(s string, now time.Time) time.Duration {
+	for _, match := range resetCompoundRegex.FindAllStringSubmatch(s, -1) {
+		if duration, err := time.ParseDuration(strings.ToLower(match[1])); err == nil && duration > 0 {
 			return duration
 		}
 	}
-	if match := resetAbsoluteTimeRegex.FindStringSubmatch(s); len(match) > 1 {
+	for _, match := range resetAbsoluteTimeRegex.FindAllStringSubmatch(s, -1) {
 		hour, hourErr := strconv.Atoi(match[1])
 		minute, minuteErr := 0, error(nil)
 		if match[2] != "" {
 			minute, minuteErr = strconv.Atoi(match[2])
 		}
 		if hourErr == nil && minuteErr == nil {
+			if match[3] != "" && (hour < 1 || hour > 12) {
+				continue
+			}
 			switch strings.ToLower(match[3]) {
 			case "pm":
 				if hour < 12 {
@@ -199,12 +206,11 @@ func ExtractRetryDuration(s string) time.Duration {
 				}
 			}
 			if hour >= 0 && hour < 24 && minute >= 0 && minute < 60 {
-				now := time.Now()
 				candidate := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
 				if !candidate.After(now) {
-					candidate = candidate.Add(24 * time.Hour)
+					candidate = time.Date(now.Year(), now.Month(), now.Day()+1, hour, minute, 0, 0, now.Location())
 				}
-				return time.Until(candidate)
+				return candidate.Sub(now)
 			}
 		}
 	}
