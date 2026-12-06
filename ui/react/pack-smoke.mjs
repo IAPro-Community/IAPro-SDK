@@ -18,13 +18,18 @@ if (!/^[a-f0-9]{40}$/.test(commit)) throw Error("invalid source commit");
 const [pack] = JSON.parse(run("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", target], source, true));
 const tarball = join(target, pack.filename);
 const digest = createHash("sha256").update(readFileSync(tarball)).digest("hex");
-const consumer = mkdtempSync(join(tmpdir(), "iapro-react-consumer-"));
-try {
-  writeFileSync(join(consumer, "package.json"), JSON.stringify({ private: true, type: "module" }));
-  // Test the Nexus React major with one shared React instance, installed from the artifact.
-  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", tarball,
-    "react@19.2.0", "react-dom@19.2.0", "@types/react@19.2.2", "typescript@5.9.3"], consumer);
-  writeFileSync(join(consumer, "smoke.mjs"), `
+const targets = [
+  { react: "18.2.0", types: "18.3.12" },
+  { react: "19.2.0", types: "19.2.2" }
+];
+for (const { react, types } of targets) {
+  const consumer = mkdtempSync(join(tmpdir(), "iapro-react-consumer-"));
+  try {
+    writeFileSync(join(consumer, "package.json"), JSON.stringify({ private: true, type: "module" }));
+    // Test each advertised React peer major with one React instance, installed from the artifact.
+    run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-exact", tarball,
+      "react@" + react, "react-dom@" + react, "@types/react@" + types, "typescript@5.9.3"], consumer);
+    writeFileSync(join(consumer, "smoke.mjs"), `
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,22 +45,32 @@ assert.match(renderToStaticMarkup(createElement(sdk.HUD, {
 assert.match(renderToStaticMarkup(createElement(sdk.ProviderManager, {
   catalog: [], profiles: [], labels: { empty: "Sem contas" }
 })), /Sem contas/);
+const unexpected = () => assert.fail("SSR must not touch the mobile controller");
+assert.match(renderToStaticMarkup(createElement(sdk.RemoteMobileLauncher, {
+  productName: "IAPro Smoke", controller: {
+    getSnapshot: unexpected, subscribe: unexpected, select: unexpected, pair: unexpected,
+    resume: unexpected, refresh: unexpected, checkConnection: unexpected, cancel: unexpected, dispose: unexpected
+  }
+})), /Choose an authorized machine to connect/);
 `);
-  writeFileSync(join(consumer, "smoke.ts"), `
+    writeFileSync(join(consumer, "smoke.ts"), `
 import { createElement } from "react";
-import { HUD, ProviderManager, type HUDState, type ProfileAction } from "@iapro/sdk-react";
+import { HUD, ProviderManager, RemotePairingPanel, type HUDState, type ProfileAction } from "@iapro/sdk-react";
 const state: HUDState = { providers: [], primary: { kind: "EMPTY" } };
 createElement(HUD, { state, locale: "pt-BR" });
 createElement(ProviderManager, { onAction: (action: ProfileAction) => { void action.kind; } });
+createElement(RemotePairingPanel, { pairing: { id: "fixture", phase: "APPROVAL" } });
 `);
-  run(process.execPath, ["smoke.mjs"], consumer);
-  run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit", "--strict", "--module", "NodeNext",
-    "--moduleResolution", "NodeNext", "--lib", "ES2022,DOM", "smoke.ts"], consumer);
-  writeFileSync(join(target, "provenance.json"), JSON.stringify({
-    package: pack.name, version: pack.version, commit, filename: pack.filename, sha256: digest,
-    validation: "isolated React 19 consumer; ESM, SSR, TypeScript NodeNext"
-  }, null, 2) + "\n");
-  writeFileSync(join(target, "SHA256SUMS"), digest + "  " + pack.filename + "\n");
-} finally {
-  rmSync(consumer, { recursive: true, force: true });
+    run(process.execPath, ["smoke.mjs"], consumer);
+    run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit", "--strict", "--module", "NodeNext",
+      "--moduleResolution", "NodeNext", "--lib", "ES2022,DOM", "smoke.ts"], consumer);
+  } finally {
+    rmSync(consumer, { recursive: true, force: true });
+  }
 }
+writeFileSync(join(target, "provenance.json"), JSON.stringify({
+  package: pack.name, version: pack.version, commit, filename: pack.filename, sha256: digest,
+  validation: "isolated React 18 and 19 consumers; ESM, SSR, TypeScript NodeNext",
+  react_versions: targets.map(({ react }) => react)
+}, null, 2) + "\n");
+writeFileSync(join(target, "SHA256SUMS"), digest + "  " + pack.filename + "\n");
