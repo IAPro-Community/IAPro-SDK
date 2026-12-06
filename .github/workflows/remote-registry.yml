@@ -81,10 +81,10 @@ jobs:
       - name: Assemble isolated launcher fixture
         run: |
           printf '%s\n' '{"origin":"https://remoteconnect.test","productName":"SDK Fixture Connect","themeColor":"#334155"}' > "$RUNNER_TEMP/launcher-config.json"
-          node services/remote-registry/launcher/package-launcher.mjs "$RUNNER_TEMP/launcher-fixture" "$RUNNER_TEMP/launcher-config.json" .launcher-ui/ui/react/dist/launcher.js
-          node services/remote-registry/test/launcher-package-smoke.mjs "$RUNNER_TEMP/launcher-fixture"
+          node services/remote-registry/launcher/package-launcher.mjs services/remote-registry/.chromium-launcher-fixture "$RUNNER_TEMP/launcher-config.json" .launcher-ui/ui/react/dist/launcher.js
+          node services/remote-registry/test/launcher-package-smoke.mjs services/remote-registry/.chromium-launcher-fixture
       - name: Native Chromium launcher and storage conformance
         timeout-minutes: 3
         run: |
           google-chrome --version
-          node services/remote-registry/test/chromium-launcher-smoke.mjs "$RUNNER_TEMP/launcher-fixture"
+          node services/remote-registry/test/chromium-launcher-smoke.mjs

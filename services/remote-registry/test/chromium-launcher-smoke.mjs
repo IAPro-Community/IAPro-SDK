@@ -4,22 +4,74 @@ import assert from "node:assert/strict";
 import {createServer} from "node:https";
 import {createHash, X509Certificate} from "node:crypto";
 import {execFileSync, spawn} from "node:child_process";
-import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {lstat, mkdtemp, readFile, readdir, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
-import {join, resolve, dirname} from "node:path";
+import {dirname, extname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {setTimeout as sleep} from "node:timers/promises";
 
-const root=resolve(process.argv[2]??"");
 const chrome=process.env.CHROME_BIN??"google-chrome";
 const origin="https://remoteconnect.test";
-const temp=await mkdtemp(join(tmpdir(),"iapro-browser-"));
 const here=dirname(fileURLToPath(import.meta.url));
+const root=join(here,"..",".chromium-launcher-fixture");
 let server, processChrome, ws;
 const requests={wasm:0,presence:0};
 const mime={".js":"text/javascript",".mjs":"text/javascript",".html":"text/html; charset=utf-8",
   ".css":"text/css",".svg":"image/svg+xml",".wasm":"application/wasm",".webmanifest":"application/manifest+json"};
 const csp="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'none'";
+
+// Read a bounded, fixed local build before the server accepts any requests.
+// Filesystem paths are constructed here from verified fixture entries, never
+// from URLs, and no generated response may follow a symbolic link.
+async function loadFixtureResponses(){
+  const assets=join(root,"assets");
+  for(const dir of [root,assets])assert.ok((await lstat(dir)).isDirectory(),"invalid fixture directory");
+  const readRegular=async (file,max)=>{
+    const info=await lstat(file);
+    assert.ok(info.isFile()&&info.size<=max,"invalid fixture file");
+    return readFile(file);
+  };
+  const inventory=JSON.parse(await readRegular(join(root,"build-inventory.json"),65536));
+  assert.equal(inventory.version,1);
+  assert.equal(inventory.origin,origin);
+  const responses=new Map();
+  let remainingBytes=32*1024*1024;
+  const add=async (route,dir,name,key,aliases=[])=>{
+    const type=mime[extname(name)];
+    const entry=inventory.files[key];
+    assert.ok(type&&entry,"fixture inventory entry missing");
+    const body=await readRegular(join(dir,name),Math.min(remainingBytes,16*1024*1024));
+    remainingBytes-=body.length;
+    assert.equal(body.length,entry.bytes,"fixture size mismatch");
+    assert.equal(createHash("sha256").update(body).digest("hex"),entry.sha256,"fixture digest mismatch");
+    const response={body,type,policy:csp};
+    for(const url of [route,...aliases])responses.set(url,response);
+  };
+  await add("/",root,"index.html","index.html");
+  await add("/manifest.webmanifest",root,"manifest.webmanifest","manifest.webmanifest");
+  const entries=await readdir(assets,{withFileTypes:true});
+  assert.ok(entries.length<=64,"too many fixture assets");
+  for(const entry of entries){
+    const name=entry.name;
+    assert.ok(entry.isFile()&&/^[a-z0-9_-]+(?:[.-][a-z0-9_-]+)*\.(?:js|mjs|css|svg|wasm)$/.test(name),"invalid fixture asset");
+    await add("/assets/"+name,assets,name,"assets/"+name,/^[a-z0-9-]+\.mjs$/.test(name)?["/client/"+name]:[]);
+  }
+  assert.equal(Object.keys(inventory.files).length,entries.length+3,"unexpected fixture inventory");
+  for(const path of ["/assets/launcher.js","/assets/remote-connect.wasm","/assets/wasm_exec.js","/assets/bootstrap.mjs"]){
+    assert.ok(responses.has(path),"required fixture asset missing");
+  }
+  responses.set("/test/browser/identity-store.html",{
+    body:await readRegular(join(here,"browser","identity-store.html"),65536),
+    type:mime[".html"],policy:"default-src 'none'; script-src 'self' 'unsafe-inline'; base-uri 'none'",
+  });
+  responses.set("/test/browser/runtime-smoke.mjs",{
+    body:`import "/assets/wasm_exec.js"; import {loadRemoteWasm} from "/assets/wasm-loader.mjs"; try { const api=await loadRemoteWasm({origin:location.origin}); document.documentElement.dataset.runtimeSmoke=typeof api.start; } catch(error) { document.documentElement.dataset.runtimeSmoke="FAIL: "+error.message; }`,
+    type:mime[".mjs"],policy:csp,
+  });
+  return responses;
+}
+const responses=await loadFixtureResponses();
+const temp=await mkdtemp(join(tmpdir(),"iapro-browser-"));
 
 async function until(fn, label, ms=30000){
   const deadline=Date.now()+ms;
@@ -36,7 +88,7 @@ try {
     "-out",join(temp,"cert.pem"),"-days","1","-subj","/CN=remoteconnect.test","-addext","subjectAltName=DNS:remoteconnect.test"],{stdio:"ignore"});
   const cert=await readFile(join(temp,"cert.pem"));
   const spki=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
-  server=createServer({key:await readFile(join(temp,"key.pem")),cert},async(req,res)=>{
+  server=createServer({key:await readFile(join(temp,"key.pem")),cert},(req,res)=>{
     try{
       const path=req.url;
       if(req.method!=="GET" || !path || path.includes("?")){res.writeHead(404).end();return;}
@@ -49,27 +101,12 @@ try {
         res.writeHead(/^Bearer [A-Za-z0-9_-]{43}$/.test(req.headers.authorization??"")?204:401).end();
         return;
       }
-      let file, fixture=false;
-      if(path==="/test/browser/runtime-smoke.mjs"){
-        res.setHeader("Content-Type","text/javascript");
-        res.end(`import "/assets/wasm_exec.js"; import {loadRemoteWasm} from "/assets/wasm-loader.mjs"; try { const api=await loadRemoteWasm({origin:location.origin}); document.documentElement.dataset.runtimeSmoke=typeof api.start; } catch(error) { document.documentElement.dataset.runtimeSmoke="FAIL: "+error.message; }`);
-        return;
-      }
-      if(path==="/test/browser/identity-store.html"){
-        file=join(here,"browser/identity-store.html");fixture=true;
-      }else if(/^\/client\/[a-z0-9-]+\.mjs$/.test(path)){
-        file=join(root,"assets",path.split("/").pop());
-      }else if(path==="/")file=join(root,"index.html");
-      else if(path==="/manifest.webmanifest")file=join(root,"manifest.webmanifest");
-      else if(path==="/assets/wasm_exec.js" || /^\/assets\/[a-z0-9.-]+$/.test(path))file=join(root,"assets",path.split("/").pop());
-      else {res.writeHead(404).end();return;}
+      const fixture=responses.get(path);
+      if(!fixture){res.writeHead(404).end();return;}
       if(path==="/assets/remote-connect.wasm")requests.wasm++;
-      const ext=file.slice(file.lastIndexOf("."));
-      if(!mime[ext]){res.writeHead(404).end();return;}
-      // Only the existing test-only HTML harness needs inline script.
-      res.setHeader("Content-Security-Policy",fixture?"default-src 'none'; script-src 'self' 'unsafe-inline'; base-uri 'none'":csp);
-      res.setHeader("Content-Type",mime[ext]);
-      res.end(await readFile(file));
+      res.setHeader("Content-Security-Policy",fixture.policy);
+      res.setHeader("Content-Type",fixture.type);
+      res.end(fixture.body);
     }catch{if(!res.headersSent)res.writeHead(404);res.end();}
   });
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
@@ -131,6 +168,7 @@ try {
   await navigate("/#rc1=malformed");
   await waitEval("location.pathname === '/' && document.querySelector('h1')?.textContent === 'SDK Fixture Connect'","launcher not mounted");
   assert.equal(await evaluate("location.hash"),"");
+  assert.equal(await evaluate(`fetch("/assets/nonexistent-fixture.js").then(r=>r.status)`),404);
   assert.equal(requests.wasm,0,"WASM loaded before user intent");
   assert.equal(requests.presence,0,"discovery before user intent");
   await waitEval("document.body.innerText.includes('Remote Connect unavailable.')","malformed fragment was not rejected");
