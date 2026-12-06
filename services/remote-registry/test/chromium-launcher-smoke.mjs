@@ -51,9 +51,13 @@ async function loadFixtureResponses(){
   await add("/manifest.webmanifest",root,"manifest.webmanifest","manifest.webmanifest");
   const entries=await readdir(assets,{withFileTypes:true});
   assert.ok(entries.length<=64,"too many fixture assets");
+  const allowedExtensions=new Set([".js",".mjs",".css",".svg",".wasm"]);
   for(const entry of entries){
     const name=entry.name;
-    assert.ok(entry.isFile()&&/^[a-z0-9_-]+(?:[.-][a-z0-9_-]+)*\.(?:js|mjs|css|svg|wasm)$/.test(name),"invalid fixture asset");
+    const ext=extname(name);
+    const segments=name.slice(0,name.length-ext.length).split(".");
+    const validStem=segments.every(part=>part.length>0&&!/[^a-z0-9_-]/.test(part));
+    assert.ok(entry.isFile()&&allowedExtensions.has(ext)&&validStem,"invalid fixture asset");
     await add("/assets/"+name,assets,name,"assets/"+name,/^[a-z0-9-]+\.mjs$/.test(name)?["/client/"+name]:[]);
   }
   assert.equal(Object.keys(inventory.files).length,entries.length+3,"unexpected fixture inventory");
