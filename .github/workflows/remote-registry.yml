@@ -64,7 +64,7 @@ jobs:
       # Do not deploy this output or fetch an unpinned branch at build time.
       - uses: actions/checkout@v4
         with:
-          ref: '7fb44866a32b6f53ef59a56c8201505e14027cc5'
+          ref: 'fde263eb1ef1115c178a46dd47022503ced2e759'
           path: .launcher-ui
       - uses: actions/setup-go@v5
         with:
