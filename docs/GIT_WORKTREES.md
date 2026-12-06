@@ -58,3 +58,19 @@ References for product UX: GitButler, Lazygit, OpenCommit, GitKraken, Graphite a
 ## Reconciliation of parallel SDK work
 
 Integrated PRs #22 (shared synchronous, single-use admission guard) and #23 (paginated exact-OID history, local branches and file-level comparison), preserving their original commits. All local Git mutation paths, provider verified execution (including read-only semantic suggestions) and profile mutations use the same admission guard. Late/missing/duplicate invocations are rejected and effect errors cannot be swallowed by a host. The guard does not establish host exclusion. History has a single canonical paginated API; see [Git read models](GIT_OBSERVATIONS.md). Commit endpoints validate exact object identity and repository hash format; no moving ref or hex-shaped alias is accepted. Final integrated CI and consumer validation remain separate.
+
+## Partial staging
+
+`ReviewHunks` and `ApplyHunks` support selected textual hunks of an existing regular tracked file, using exact observed branch, HEAD, staged index and full scoped patch. The caller supplies only issued hunk IDs; the SDK regenerates the patch under the shared synchronous admission guard, checks it with Git, and applies or reverses it in the index only. Binary files, renames, adds/deletes, mode changes and submodules require whole-file operations. External writers are excluded only by cooperating host policy; stale previews are rejected. No arbitrary client patch or working-tree overwrite is accepted. Hunk-based AI grouping across multiple files remains separate.
+
+## Recovery and operation journal
+
+`CreateCheckpoint` records an exact committed HEAD in a new `refs/iapro/recovery/<id>` reference via compare-and-swap against the absent ref. It never overwrites a checkpoint or saves uncommitted data. `Checkpoint` resolves the preserved commit, which can be recovered using an admitted new branch/worktree without resetting the current checkout. Retention/deletion must be explicit host policy. `RunJournaled` reserves an operation ID through a durable host `JournalStore` before an already-admitted effect and records success or uncertainty afterward, including canceled requests. Duplicate IDs and pending/uncertain results require reconciliation, never automatic replay. The SDK supplies the protocol and concurrency fixture tests, not a host database implementation. Recovery is limited to committed checkpoints; no general undo or dirty-worktree restoration is implied.
+
+## Explicit history operations
+
+`ApplyHistory` supports a single non-root, non-merge commit cherry-pick or revert on a clean checkout with an immutable recovery checkpoint of the approved HEAD. Revert requires target ancestry. Both operations preserve normal Git hooks and require host exclusion/admission. Conflicts remain for explicit reconciliation; no automatic abort, reset, force or retry. History rewrites (rebase, squash, amend, fixup) and stash lifecycle are still separate work.
+
+## Project policy and local secret hints
+
+`EvaluatePolicy` evaluates host-owned protected refs, allowed branch prefixes, conventional subjects, issue linkage and a fingerprint-bound independent secret review. It remains preflight; project policy must be revalidated inside host admission. `ScanAddedSecrets` runs bounded local heuristics for added lines (private-key markers, common GitHub/AWS identifiers and credential assignments) and returns rule/line only, never matching values. Binary/oversized/invalid inputs are incomplete. This does not replace a vetted secret scanner or authorize model disclosure.

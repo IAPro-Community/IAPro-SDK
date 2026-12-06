@@ -66,6 +66,10 @@ func (c Client) run(ctx context.Context, dir string, args ...string) ([]byte, er
 }
 
 func (c Client) runBounded(ctx context.Context, dir string, timeout time.Duration, args ...string) ([]byte, error) {
+	return c.runInput(ctx, dir, timeout, nil, args...)
+}
+
+func (c Client) runInput(ctx context.Context, dir string, timeout time.Duration, input []byte, args ...string) ([]byte, error) {
 	if !filepath.IsAbs(dir) || c.Command == nil {
 		return nil, ErrUnavailable
 	}
@@ -76,6 +80,9 @@ func (c Client) runBounded(ctx context.Context, dir string, timeout time.Duratio
 		return nil, ErrUnavailable
 	}
 	cmd.Dir = dir
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	cmd.WaitDelay = time.Second
 	var out limitedBuffer
 	cmd.Stdout = &out
