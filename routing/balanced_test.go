@@ -197,3 +197,49 @@ func TestRankAndSelectDoesNotGuessUnknownModelGroup(t *testing.T) {
 		t.Fatal("unknown model must not select an unrelated pool")
 	}
 }
+
+func codexLikeCandidate(profile string, remaining float64, resetIn *time.Duration, now time.Time) SelectionCandidate {
+	w := model.UsageWindow{Group: "gemini", Kind: "5h", RemainingPercent: &remaining}
+	if resetIn != nil {
+		reset := now.Add(*resetIn)
+		w.ResetTime = &reset
+	}
+	return SelectionCandidate{
+		Scope:         model.AccountScope{ProviderID: "agy", ProfileID: profile, AccountID: profile, IdentityVersion: "1"},
+		ProviderID:    "agy",
+		ProfileID:     profile,
+		Authenticated: true,
+		Health:        "healthy",
+		Snapshot: model.UsageSnapshot{
+			ProviderID: "agy", ProfileID: profile, Status: model.UsageLive,
+			Source: model.SourceCLIOutput, FetchedAt: now, Windows: []model.UsageWindow{w},
+		},
+	}
+}
+
+func TestRankAndSelectSpendsQuotaAboutToResetFirst(t *testing.T) {
+	now := time.Now()
+	soon, far := 20*time.Minute, 6*24*time.Hour
+	for _, balanced := range []bool{false, true} {
+		candidates := []SelectionCandidate{
+			codexLikeCandidate("fuller-resets-late", 60, &far, now),
+			codexLikeCandidate("expiring-soon", 40, &soon, now),
+		}
+		decision := RankAndSelect(SelectionRequest{ProviderID: "agy", Balanced: balanced, Now: now}, candidates)
+		if decision.Selected == nil || decision.Selected.ProfileID != "expiring-soon" {
+			t.Fatalf("balanced=%v: expected expiring-soon, got %+v (%s)", balanced, decision.Selected, decision.Explanation)
+		}
+	}
+}
+
+func TestRankAndSelectWithoutResetTimesKeepsHighestRemaining(t *testing.T) {
+	now := time.Now()
+	candidates := []SelectionCandidate{
+		codexLikeCandidate("low", 40, nil, now),
+		codexLikeCandidate("high", 60, nil, now),
+	}
+	decision := RankAndSelect(SelectionRequest{ProviderID: "agy", Balanced: true, Now: now}, candidates)
+	if decision.Selected == nil || decision.Selected.ProfileID != "high" {
+		t.Fatalf("expected high, got %+v (%s)", decision.Selected, decision.Explanation)
+	}
+}
