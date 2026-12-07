@@ -11,6 +11,8 @@ const api = globalThis.iaproRemoteConnectV1;
 assert.equal(typeof api.start, "function");
 assert.equal(typeof api.close, "function");
 assert.equal(typeof api.active, "function");
+assert.equal(typeof api.request, "function");
+await assert.rejects(api.request("unknown", "fixture.read", "null"), /remote runtime unavailable/);
 assert.equal(api.active("unknown"), false);
 await assert.rejects(api.start({}), /remote runtime unavailable/);
 api.close("unknown");

@@ -19,13 +19,17 @@ export function loadRemoteWasm({ origin, GoRuntime = globalThis.Go, fetchAsset =
     // rather than replacing an active runtime and losing its channel ownership.
     running.catch(() => {});
     const runtime = globalThis.iaproRemoteConnectV1;
-    if (!runtime || !["start","close","active"].every(name => typeof runtime[name] === "function")) throw Error("remote runtime unavailable");
+    if (!runtime || !["start","close","active","request"].every(name => typeof runtime[name] === "function")) throw Error("remote runtime unavailable");
     let alive = true;
     running.then(() => {alive = false;}, () => {alive = false;});
     return Object.freeze({
       start(input) { if (!alive) return Promise.reject(Error("remote runtime unavailable")); return runtime.start(input); },
       close(id) { if (alive) runtime.close(id); },
       active(id) { return alive && runtime.active(id); },
+      request(id, name, payload) {
+        if (!alive) return Promise.reject(Error("remote runtime unavailable"));
+        return runtime.request(id, name, payload);
+      },
     });
   })();
   return loading;

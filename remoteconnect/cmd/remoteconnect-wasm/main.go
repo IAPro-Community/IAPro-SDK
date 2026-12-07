@@ -22,6 +22,7 @@ type operation struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	conn   *tls.Conn
+	client *rc.OperationClient
 }
 
 var (
@@ -183,12 +184,17 @@ func start(input js.Value) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
+	client, err := rc.NewOperationClient(conn)
+	if err != nil {
+		return nil, err
+	}
 	mu.Lock()
 	if ctx.Err() != nil || current != op {
 		mu.Unlock()
 		return nil, rc.ErrBrowserBridge
 	}
 	op.conn = conn
+	op.client = client
 	mu.Unlock()
 	keep = true
 	go func() {
@@ -225,13 +231,34 @@ func main() {
 		}
 		return nil
 	})
-	// The opaque operation ID scopes cancellation and status. No application
-	// read/write API is exposed until a bounded message contract is reviewed.
+	// The opaque operation ID scopes cancellation, status and requests.
+	// There is no raw read/write capability and no automatic retry.
+	requestFn := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) != 3 || args[0].Type() != js.TypeString || args[1].Type() != js.TypeString || args[2].Type() != js.TypeString {
+			return promise(func() (any, error) { return nil, rc.ErrBrowserBridge })
+		}
+		id, name, payload := args[0].String(), args[1].String(), args[2].String()
+		return promise(func() (any, error) {
+			op := find(id)
+			if op == nil || len(name) > 64 || len(payload) > rc.MaxOperationFrame {
+				return nil, rc.ErrBrowserBridge
+			}
+			res, err := op.client.Call(op.ctx, name, json.RawMessage(payload))
+			if err != nil {
+				return nil, err
+			}
+			encoded, err := json.Marshal(res)
+			if err != nil {
+				return nil, err
+			}
+			return string(encoded), nil
+		})
+	})
 	activeFn := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		return len(args) == 1 && args[0].Type() == js.TypeString && find(args[0].String()) != nil
 	})
 	js.Global().Set("iaproRemoteConnectV1", map[string]any{
-		"start": startFn, "close": closeFn, "active": activeFn,
+		"start": startFn, "close": closeFn, "active": activeFn, "request": requestFn,
 	})
 	select {}
 }

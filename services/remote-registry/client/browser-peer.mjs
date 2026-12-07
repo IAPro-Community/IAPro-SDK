@@ -1,6 +1,6 @@
-// SDK-only orchestration for a single trusted launcher runtime. No product
-// operations are available yet. ADMITTED is transport admission, not a
-// promise of a complete product session or an available workspace.
+// SDK-only orchestration for a single trusted launcher runtime. ADMITTED
+// is transport admission, not a complete product session. Operations must
+// be explicitly registered and authorized by the product host.
 import { newPeerNonce, verifyEndpoint } from "./peer.mjs";
 const token = value => typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value) && "AEIMQUYcgkosw048".includes(value[42]);
 import { createPairingSelector } from "./pairing-offer.mjs";
@@ -119,7 +119,28 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime, loa
       return result(op.abort.signal.aborted ? "CANCELED" : "SECURITY_ERROR");
     } finally { if (!op.admitted) finish(op); }
   }
-  return Object.freeze({pair, resume, close() {
+  async function request(name, payload = null) {
+    const op = current;
+    if (!op?.admitted || op.abort.signal.aborted || !runtime.active(op.id) ||
+        typeof runtime.request !== "function" ||
+        typeof name !== "string" || !/^[a-z][a-z0-9_.:-]{0,63}$/.test(name)) throw Error("remote operation unavailable");
+    let encoded;
+    try { encoded = JSON.stringify(payload); } catch { throw Error("invalid remote operation payload"); }
+    if (typeof encoded !== "string" || new TextEncoder().encode(encoded).byteLength > 65536)
+      throw Error("invalid remote operation payload");
+    // A rejected or lost response may mean a committed host effect. Never
+    // retry or route this operation to another machine automatically.
+    const raw = await runtime.request(op.id, name, encoded);
+    if (typeof raw !== "string" || new TextEncoder().encode(raw).byteLength > 65536)
+      throw Error("remote operation outcome uncertain");
+    let response;
+    try { response = JSON.parse(raw); } catch { throw Error("remote operation outcome uncertain"); }
+    if (!response || response.version !== 1 || !Number.isInteger(response.id) || response.id <= 0 ||
+        !["ok","denied","failed"].includes(response.status) || !Object.hasOwn(response,"payload") ||
+        (response.status !== "ok" && response.payload !== null)) throw Error("remote operation outcome uncertain");
+    return Object.freeze({status:response.status,payload:response.payload});
+  }
+  return Object.freeze({pair, resume, request, close() {
     if (current) {
       const op = current;
       if (op.admitted) finish(op);

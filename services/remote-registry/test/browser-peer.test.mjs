@@ -25,7 +25,13 @@ function fixture() {
       assert.ok(!input.selectorJSON.includes("C".repeat(42)+"A"));
       if(selector.purpose==="pair"){input.onCode("123456");return "LOCAL_APPROVED";}
       live=true;return "ADMITTED";
-    },close(){live=false;},active(){return live;}},
+    },close(){live=false;},active(){return live;},
+      request:async(_id,name,payload)=>{
+        calls.push("operation:"+name);
+        assert.equal(live,true);
+        assert.equal(payload,"null");
+        return JSON.stringify({version:1,id:1,status:"ok",payload:{value:"fixture"}});
+      }},
   });
   const offer={audience:origin, hostPublicKey:f.host_public, scope:"read", expiresAt:f.endpoint.issued_at+300,
     endpoint:f.endpoint, offerID:"B".repeat(42)+"A", secret:"C".repeat(42)+"A"};
@@ -70,4 +76,17 @@ test("offline discovery avoids both WASM download and socket allocation",async()
   assert.deepEqual(await client.resume(f.host_public),{status:"OFFLINE"});
   assert.equal(loads,0);
   assert.equal(sockets,0);
+});
+
+test("operation calls require an admitted channel and a canonical operation name",async()=>{
+  const {client,calls,offer}=fixture();
+  await assert.rejects(client.request("fixture.read"), /unavailable/);
+  await client.pair(offer,{confirmed:true,onCode:()=>{}});
+  await assert.rejects(client.request("fixture.read"), /unavailable/);
+  assert.deepEqual(await client.resume(f.host_public),{status:"ADMITTED"});
+  await assert.rejects(client.request("/api/admin"), /unavailable/);
+  assert.deepEqual(await client.request("fixture.read"),{status:"ok",payload:{value:"fixture"}});
+  assert.equal(calls.filter(v=>v.startsWith("operation:")).length,1);
+  client.close();
+  await assert.rejects(client.request("fixture.read"), /unavailable/);
 });
