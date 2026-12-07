@@ -65,3 +65,14 @@ func TestNormalizePreservingRepeatedArgsKeepsAliasVectorsTogether(t *testing.T) 
 		})
 	}
 }
+
+func TestNormalizePreservingRepeatedArgsKeepsTerminatedArgumentsLiteral(t *testing.T) {
+	aliases := map[string]map[string][]string{
+		"--my-plan": {"agy": {"--mode", "plan"}},
+	}
+	args := []string{"--my-plan", "--", "--my-plan", "--effort=high", "--plan", "--plan", "--"}
+	want := []string{"--mode", "plan", "--", "--my-plan", "--effort=high", "--plan", "--plan", "--"}
+	if got := NormalizePreservingRepeatedArgs("agy", args, aliases); !reflect.DeepEqual(got, want) {
+		t.Fatalf("NormalizePreservingRepeatedArgs() = %q, want %q", got, want)
+	}
+}
