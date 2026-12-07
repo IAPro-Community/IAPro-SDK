@@ -19,18 +19,18 @@ import (
 )
 
 const (
-	SchemaVersion = 1
-	MaxPromptBytes = 64 * 1024
+	SchemaVersion    = 1
+	MaxPromptBytes   = 64 * 1024
 	maxResponseBytes = 64 * 1024
-	prepareTimeout = 15 * time.Second
+	prepareTimeout   = 15 * time.Second
 )
 
 var (
-	ErrPreparation = errors.New("Maestro workspace turn preparation failed")
-	ErrInvalidRequest = errors.New("invalid Maestro workspace turn request")
+	ErrPreparation     = errors.New("Maestro workspace turn preparation failed")
+	ErrInvalidRequest  = errors.New("invalid Maestro workspace turn request")
 	ErrInvalidResponse = errors.New("invalid Maestro workspace turn response")
-	idPattern = regexp.MustCompile("^[A-Za-z0-9_.:-]{1,128}$")
-	skillPattern = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,79}$")
+	idPattern          = regexp.MustCompile("^[A-Za-z0-9_.:-]{1,128}$")
+	skillPattern       = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,79}$")
 )
 
 // Launch is supplied by the trusted host using its verified Maestro binary
@@ -47,20 +47,20 @@ type TurnRequest struct {
 }
 
 type PreparedTurn struct {
-	SchemaVersion               int      `json:"schemaVersion"`
-	TurnID                      string   `json:"turnId"`
-	SessionID                   string   `json:"sessionId"`
-	Provider                    string   `json:"provider"`
-	PromptDigest                string   `json:"promptDigest"`
-	RoutingVersion              int      `json:"routingVersion"`
-	Complexity                  string   `json:"complexity"`
-	ContextBudget               int      `json:"contextBudget"`
-	EstimatedSkillTokens        int      `json:"estimatedSkillTokens"`
-	EstimatedContextOverBudget  bool     `json:"estimatedContextOverBudget"`
-	Skills                      []string `json:"skills"`
-	SubagentsEligible           bool     `json:"subagentsEligible"`
-	ContinuationOwner           string   `json:"continuationOwner"`
-	DispatchAllowed             bool     `json:"dispatchAllowed"`
+	SchemaVersion              int      `json:"schemaVersion"`
+	TurnID                     string   `json:"turnId"`
+	SessionID                  string   `json:"sessionId"`
+	Provider                   string   `json:"provider"`
+	PromptDigest               string   `json:"promptDigest"`
+	RoutingVersion             int      `json:"routingVersion"`
+	Complexity                 string   `json:"complexity"`
+	ContextBudget              int      `json:"contextBudget"`
+	EstimatedSkillTokens       int      `json:"estimatedSkillTokens"`
+	EstimatedContextOverBudget bool     `json:"estimatedContextOverBudget"`
+	Skills                     []string `json:"skills"`
+	SubagentsEligible          bool     `json:"subagentsEligible"`
+	ContinuationOwner          string   `json:"continuationOwner"`
+	DispatchAllowed            bool     `json:"dispatchAllowed"`
 }
 
 // CanonicalProvider maps the SDK's Antigravity adapter ID to Maestro's
@@ -76,7 +76,8 @@ func CanonicalProvider(provider string) string {
 	}
 }
 
-func (r TurnRequest) validate() error {
+// Validate rejects invalid input before crossing the Maestro boundary.
+func (r TurnRequest) Validate() error {
 	if r.SchemaVersion != SchemaVersion || !idPattern.MatchString(r.TurnID) ||
 		!idPattern.MatchString(r.SessionID) || CanonicalProvider(r.Provider) != r.Provider ||
 		r.Provider == "" || !filepath.IsAbs(r.CWD) || strings.ContainsRune(r.CWD, 0) ||
@@ -87,7 +88,7 @@ func (r TurnRequest) validate() error {
 }
 
 func (p PreparedTurn) ValidateFor(r TurnRequest) error {
-	if err := r.validate(); err != nil {
+	if err := r.Validate(); err != nil {
 		return err
 	}
 	digest := sha256.Sum256([]byte(r.Prompt))
@@ -117,6 +118,7 @@ func (p PreparedTurn) ValidateFor(r TurnRequest) error {
 type boundedResponse struct {
 	buf bytes.Buffer
 }
+
 func (b *boundedResponse) Write(p []byte) (int, error) {
 	if len(p) > maxResponseBytes-b.buf.Len() {
 		return 0, ErrInvalidResponse
@@ -124,17 +126,21 @@ func (b *boundedResponse) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-func decodePrepared(data []byte, request TurnRequest) (PreparedTurn, error) {
+// DecodePrepared validates a result from the negotiated Maestro Bridge or CLI.
+func DecodePrepared(data []byte, request TurnRequest) (PreparedTurn, error) {
 	var result PreparedTurn
+	if len(data) == 0 || len(data) > maxResponseBytes {
+		return result, ErrInvalidResponse
+	}
 	// Require every v1 field, including false-valued authority flags. A
 	// truncated or incompatible response must never silently admit a turn.
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return result, ErrInvalidResponse
 	}
-	required := []string{"schemaVersion","turnId","sessionId","provider","promptDigest",
-		"routingVersion","complexity","contextBudget","estimatedSkillTokens",
-		"estimatedContextOverBudget","skills","subagentsEligible","continuationOwner","dispatchAllowed"}
+	required := []string{"schemaVersion", "turnId", "sessionId", "provider", "promptDigest",
+		"routingVersion", "complexity", "contextBudget", "estimatedSkillTokens",
+		"estimatedContextOverBudget", "skills", "subagentsEligible", "continuationOwner", "dispatchAllowed"}
 	if len(fields) != len(required) {
 		return result, ErrInvalidResponse
 	}
@@ -160,7 +166,7 @@ func decodePrepared(data []byte, request TurnRequest) (PreparedTurn, error) {
 // Maestro harness; success is not permission to launch or start subagents.
 // No retries, raw subprocess errors or output are returned to the caller.
 func Prepare(ctx context.Context, launch Launch, request TurnRequest) (PreparedTurn, error) {
-	if err := request.validate(); err != nil {
+	if err := request.Validate(); err != nil {
 		return PreparedTurn{}, err
 	}
 	if launch == nil {
@@ -190,5 +196,5 @@ func Prepare(ctx context.Context, launch Launch, request TurnRequest) (PreparedT
 		}
 		return PreparedTurn{}, ErrPreparation
 	}
-	return decodePrepared(response.buf.Bytes(), request)
+	return DecodePrepared(response.buf.Bytes(), request)
 }
