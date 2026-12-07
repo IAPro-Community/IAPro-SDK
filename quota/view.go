@@ -676,6 +676,14 @@ func RenderBarWithPercent(remaining float64, status string, width int) string {
 // statusHasMeasuredPercent reports whether a status is backed by a real
 // measurement. RATE_LIMITED qualifies: the official provider read supplies exact
 // percentages alongside the block.
+// HasMeasuredPercent reports whether a usage status is backed by a real
+// measurement. RATE_LIMITED qualifies: the official provider read supplies
+// exact percentages alongside the block. Hosts use it to decide whether a
+// cached snapshot may still describe capacity.
+func HasMeasuredPercent(status string) bool {
+	return statusHasMeasuredPercent(status)
+}
+
 func statusHasMeasuredPercent(status string) bool {
 	switch model.UsageStatus(status) {
 	case model.UsageLive, model.UsageCached, model.UsageEstimated, model.UsageRateLimited:
