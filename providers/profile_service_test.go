@@ -166,3 +166,49 @@ func TestProfileServiceLifecycleAndFailureBoundaries(t *testing.T) {
 		t.Fatal("disabled profile allowed login")
 	}
 }
+
+func TestProfileMutationAdmissionIsSingleUse(t *testing.T) {
+	ctx := context.Background()
+	ref := ProfileRef{OwnerID: "owner", ProviderID: "codex", ProfileID: "profile"}
+	store := &profileFixtureStore{records: make(map[ProfileRef]ProfileRecord)}
+	auth := &profileFixtureAuth{run: func() error { return nil }}
+	var late func(context.Context) error
+	s, err := NewProfileService(ProfilePorts{
+		Store: store, Now: time.Now, EvidenceMaxAge: time.Minute,
+		Authorize:     func(context.Context, ProfileRef, ProfileOperation) error { return nil },
+		ValidateLabel: func(string, string) error { return nil },
+		WithExclusive: func(_ context.Context, _ ProfileRef, fn func(context.Context) error) error {
+			late = fn
+			return nil
+		},
+		Lifecycle: func(string) (AccountLifecycle, bool) { return auth, true },
+		Verify: func(context.Context, ProfileRef) (ProfileEvidence, error) {
+			return ProfileEvidence{}, ErrProfileEvidence
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Create(ctx, ref, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(ctx, ref, r.Revision, AuthLogin); !errors.Is(err, ErrProfileDenied) {
+		t.Fatalf("missing admission: %v", err)
+	}
+	if err := late(ctx); !errors.Is(err, ErrProfileDenied) || auth.calls != 0 {
+		t.Fatalf("late auth: %v calls=%d", err, auth.calls)
+	}
+	s.ports.WithExclusive = func(ctx context.Context, _ ProfileRef, fn func(context.Context) error) error {
+		if err := fn(ctx); !errors.Is(err, ErrProfileEvidence) {
+			t.Fatalf("first effect: %v", err)
+		}
+		if err := fn(ctx); !errors.Is(err, ErrProfileDenied) {
+			t.Fatalf("duplicate effect: %v", err)
+		}
+		return nil
+	}
+	if _, err := s.Authenticate(ctx, ref, r.Revision, AuthLogin); !errors.Is(err, ErrProfileEvidence) || auth.calls != 1 {
+		t.Fatalf("swallowed error: %v calls=%d", err, auth.calls)
+	}
+}

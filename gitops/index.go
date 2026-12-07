@@ -7,7 +7,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 )
 
 type IndexAction string
@@ -110,22 +109,11 @@ func (c Client) ApplyIndex(ctx context.Context, plan IndexPlan, admit IndexAdmis
 	// Keep the effect's paths independent of the admission implementation.
 	approved := plan
 	approved.Paths = append([]string(nil), plan.Paths...)
-	var entered atomic.Bool
-	var result error
-	err := admit(ctx, approved, func() error {
-		if !entered.CompareAndSwap(false, true) {
-			return ErrInvalidPlan
-		}
-		result = c.applyIndex(ctx, plan)
-		return result
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, approved, effect)
+	}, func() error {
+		return c.applyIndex(ctx, plan)
 	})
-	if err != nil {
-		return err
-	}
-	if !entered.Load() {
-		return ErrInvalidPlan
-	}
-	return result
 }
 
 func (c Client) applyIndex(ctx context.Context, plan IndexPlan) error {
