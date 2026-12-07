@@ -1,5 +1,6 @@
-// Isolated real Chromium conformance test. No production origins, credentials
-// or tunnel traffic. The fixture only models an authorized offline registry.
+// Isolated real Chromium conformance and native host interoperability.
+// No production origins, credentials or Cloudflare traffic. The fixture
+// registry emulates scoped discovery; WebSocket, WASM and inner TLS are real.
 import assert from "node:assert/strict";
 import {createServer} from "node:https";
 import {createHash, X509Certificate} from "node:crypto";
@@ -9,12 +10,15 @@ import {tmpdir} from "node:os";
 import {dirname, extname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {setTimeout as sleep} from "node:timers/promises";
+import {createInterface} from "node:readline";
 
 const chrome=process.env.CHROME_BIN??"google-chrome";
 const origin="https://remoteconnect.test";
 const here=dirname(fileURLToPath(import.meta.url));
 const root=join(here,"..",".chromium-launcher-fixture");
-let server, processChrome, ws;
+let server, processChrome, nativeHost, ws;
+let nativeReady, nativeEndpoint, nativeReaderHash;
+const nativeEvents=[];
 const requests={wasm:0,presence:0};
 const mime={".js":"text/javascript",".mjs":"text/javascript",".html":"text/html; charset=utf-8",
   ".css":"text/css",".svg":"image/svg+xml",".wasm":"application/wasm",".webmanifest":"application/manifest+json"};
@@ -89,9 +93,31 @@ async function until(fn, label, ms=30000){
 
 try {
   execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",join(temp,"key.pem"),
-    "-out",join(temp,"cert.pem"),"-days","1","-subj","/CN=remoteconnect.test","-addext","subjectAltName=DNS:remoteconnect.test"],{stdio:"ignore"});
+    "-out",join(temp,"cert.pem"),"-days","1","-subj","/CN=remoteconnect.test","-addext","subjectAltName=DNS:remoteconnect.test,DNS:fixture.trycloudflare.com,DNS:rotated.trycloudflare.com"],{stdio:"ignore"});
   const cert=await readFile(join(temp,"cert.pem"));
   const spki=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
+  const binary=join(temp,"native-host");
+  execFileSync("go",["build","-o",binary,"./services/remote-registry/test/native-host"],
+    {cwd:join(here,"../../.."),stdio:"inherit"});
+  nativeHost=spawn(binary,[join(temp,"cert.pem"),join(temp,"key.pem")],{stdio:["pipe","pipe","inherit"]});
+  const events=createInterface({input:nativeHost.stdout,crlfDelay:Infinity});
+  let nativeError;
+  nativeHost.once("error",()=>{nativeError=true;});
+  events.on("line",line=>{
+    try {nativeEvents.push(JSON.parse(line));} catch {nativeError=true;}
+  });
+  async function nativeEvent(type){
+    return until(()=>{
+      if(nativeError || nativeHost.exitCode!==null || nativeEvents.some(e=>e.type==="failure"))
+        throw Error("native host fixture failed");
+      const index=nativeEvents.findIndex(e=>e.type===type);
+      if(index<0)return false;
+      return nativeEvents.splice(index,1)[0];
+    },"native event unavailable: "+type);
+  }
+  function command(value){nativeHost.stdin.write(value+"\n");}
+  nativeReady=await nativeEvent("ready");
+  nativeEndpoint=nativeReady.endpoint;
   server=createServer({key:await readFile(join(temp,"key.pem")),cert},(req,res)=>{
     try{
       const path=req.url;
@@ -101,7 +127,15 @@ try {
       res.setHeader("X-Content-Type-Options","nosniff");
       if(/^\/v1\/presence\/[A-Za-z0-9_-]{43}$/.test(path)){
         requests.presence++;
-        // Synthetic fixture only; never output the credential.
+        // Preserve the old offline smoke; scope the live fixture by digest.
+        if(path==="/v1/presence/"+nativeEndpoint.host_id){
+          const auth=req.headers.authorization??"";
+          const hash=/^Bearer [A-Za-z0-9_-]{43}$/.test(auth)
+            ?createHash("sha256").update(Buffer.from(auth.slice(7),"base64url")).digest("base64url"):null;
+          if(!nativeReaderHash||hash!==nativeReaderHash){res.writeHead(404).end();return;}
+          res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(nativeEndpoint));
+          return;
+        }
         res.writeHead(/^Bearer [A-Za-z0-9_-]{43}$/.test(req.headers.authorization??"")?204:401).end();
         return;
       }
@@ -117,7 +151,8 @@ try {
   const port=server.address().port;
   processChrome=spawn(chrome,["--headless=new","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking",
     "--disable-sync","--no-first-run","--no-proxy-server","--remote-debugging-port=0",
-    "--user-data-dir="+join(temp,"profile"),"--host-resolver-rules=MAP remoteconnect.test 127.0.0.1:"+port+",MAP * ~NOTFOUND,EXCLUDE localhost",
+    "--user-data-dir="+join(temp,"profile"),"--host-resolver-rules=MAP remoteconnect.test 127.0.0.1:"+port+",MAP fixture.trycloudflare.com 127.0.0.1:"+nativeReady.port+
+      ",MAP rotated.trycloudflare.com 127.0.0.1:"+nativeReady.port+",MAP * ~NOTFOUND,EXCLUDE localhost",
     "--ignore-certificate-errors-spki-list="+spki,"about:blank"],{stdio:"ignore"});
   let spawnError;
   processChrome.once("error",err=>{spawnError=err;});
@@ -192,12 +227,79 @@ try {
   assert.equal(requests.wasm,1,"expected one explicit runtime smoke fetch");
   assert.equal(await evaluate("navigator.serviceWorker?.controller === null"),true);
   console.log("Chromium: packaged React UI, fragment clearing, offline discovery without WASM, and explicit browser WASM smoke passed");
+
+  // Real WebCrypto, IndexedDB, WSS, WASM and inner TLS. The synthetic owner
+  // compares both independent channel codes before approving.
+  const initializePeer=`async()=>{
+    const {openRemoteIdentityStore}=await import("/assets/identity-store.mjs");
+    const {createDiscoveryClient}=await import("/assets/discovery.mjs");
+    const {createBrowserPeerClient}=await import("/assets/browser-peer.mjs");
+    const {loadRemoteWasm}=await import("/assets/wasm-loader.mjs");
+    await import("/assets/wasm_exec.js");
+    const store=await openRemoteIdentityStore(location.origin);
+    const peer=createBrowserPeerClient({origin:location.origin,store,
+      discovery:createDiscoveryClient({expectedOrigin:location.origin,identityStore:store}),
+      loadRuntime:()=>loadRemoteWasm({origin:location.origin})});
+    globalThis.__nativeFixture={store,peer};
+    return true;
+  }`;
+  assert.equal(await evaluate("("+initializePeer+")()"),true);
+  await evaluate(`(async()=>{
+    const {parsePairingFragment}=await import("/assets/pairing-offer.mjs");
+    const offer=await parsePairingFragment(${JSON.stringify(nativeReady.fragment)},location.origin,Math.floor(Date.now()/1000));
+    globalThis.__nativeFixture.peer.pair(offer,{confirmed:true,onCode:code=>{globalThis.__nativeFixture.code=code;}})
+      .then(result=>{globalThis.__nativeFixture.pairStatus=result.status;});
+    return true;
+  })()`);
+  const localApproval=await nativeEvent("approval");
+  const clientCode=await waitEval("globalThis.__nativeFixture?.code","browser comparison code unavailable");
+  assert.equal(clientCode,localApproval.code,"inner TLS comparison mismatch");
+  command("approve "+clientCode);
+  const enrolled=await nativeEvent("enrolled");
+  nativeReaderHash=enrolled.reader_hash;
+  assert.equal(await waitEval("globalThis.__nativeFixture?.pairStatus","pairing did not settle"),"LOCAL_APPROVED");
+  const deviceKey=await evaluate(`globalThis.__nativeFixture.store.load(${JSON.stringify(nativeReady.host_key)}).then(r=>r.device_public_key)`);
+  await evaluate("globalThis.__nativeFixture.peer.close();globalThis.__nativeFixture.store.close();true");
+
+  command("rotate");
+  nativeEndpoint=(await nativeEvent("rotated")).endpoint;
+  await cdp("Page.reload");
+  await waitEval("document.readyState==='complete' && !!document.querySelector('h1')","launcher reload unavailable");
+  assert.equal(await evaluate("("+initializePeer+")()"),true);
+  const result=await evaluate(`(async()=>{
+    const {store,peer}=globalThis.__nativeFixture;
+    const pin=${JSON.stringify(nativeReady.host_key)};
+    const row=await store.load(pin);
+    if(!row||row.device_public_key!==${JSON.stringify(deviceKey)})return {status:"IDENTITY_MISMATCH"};
+    const admitted=await peer.resume(pin);
+    if(admitted.status!=="ADMITTED")return admitted;
+    const allowed=await peer.request("fixture.read");
+    const denied=await peer.request("fixture.write");
+    const accepted=await store.load(pin);
+    return {status:admitted.status,sequence:accepted.sequence,allowed,denied};
+  })()`);
+  assert.deepEqual(result,{status:"ADMITTED",sequence:2,allowed:{status:"ok",payload:{value:"native-host"}},
+    denied:{status:"denied",payload:null}});
+  assert.ok(!nativeEvents.some(e=>e.type==="unexpected-write"),"unauthorized native effect executed");
+
+  // Stale discovery cannot override immediate host revocation.
+  command("revoke");
+  await nativeEvent("revoked");
+  await waitEval("!globalThis.__nativeFixture.peer.active()","revocation did not close browser channel");
+  assert.equal(await evaluate(`globalThis.__nativeFixture.peer.resume(${JSON.stringify(nativeReady.host_key)}).then(r=>r.status)`),"SECURITY_ERROR");
+  await evaluate("globalThis.__nativeFixture.peer.close();globalThis.__nativeFixture.store.close();true");
+  console.log("Chromium: real WSS/WASM/TLS pairing, persisted identity, endpoint rotation, authorized operation, scope denial and host revocation passed");
 }finally{
   ws?.close();
   if(processChrome && processChrome.exitCode===null){
     processChrome.kill("SIGTERM");
     await Promise.race([new Promise(ok=>processChrome.once("exit",ok)),sleep(3000)]);
     if(processChrome.exitCode===null)processChrome.kill("SIGKILL");
+  }
+  if(nativeHost && nativeHost.exitCode===null){
+    try{nativeHost.stdin.end("stop\n");}catch{/* fixture cleanup */}
+    await Promise.race([new Promise(ok=>nativeHost.once("exit",ok)),sleep(3000)]);
+    if(nativeHost.exitCode===null)nativeHost.kill("SIGKILL");
   }
   if(server){server.closeAllConnections();await new Promise(ok=>server.close(ok));}
   await rm(temp,{recursive:true,force:true,maxRetries:3,retryDelay:100});

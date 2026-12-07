@@ -78,7 +78,7 @@ jobs:
           node services/remote-registry/launcher/package-launcher.mjs services/remote-registry/.chromium-launcher-fixture "$RUNNER_TEMP/launcher-config.json" ui/react/dist/launcher.js
           node services/remote-registry/test/launcher-package-smoke.mjs services/remote-registry/.chromium-launcher-fixture
       - name: Native Chromium launcher and storage conformance
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           google-chrome --version
           node services/remote-registry/test/chromium-launcher-smoke.mjs
