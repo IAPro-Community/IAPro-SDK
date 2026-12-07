@@ -23,3 +23,6 @@ New tests exercise local primitives. No real user credentials or session records
 Additional extraction from Nexus source commit above:
 - providers/parsers/codex/usage.go: app-server quota response mapping from internal/core/provider/adapters/codex/app_server_usage.go and codex.go, with stricter identity and missing-value gates. Synthetic tests; no upstream personal data copied.
 - providers/contract.go: provider-neutral host ports adapted from internal/core/provider/provider.go. No product runtime or credentials copied.
+
+Remote Connect transport candidate (2026-12-07):
+- remoteconnect/wsadapter: original adapter over github.com/coder/websocket v1.8.14 (ISC), already used by the Nexus consumer. Upstream license: https://github.com/coder/websocket/blob/v1.8.14/LICENSE. No upstream source copied into the SDK. Dependency checksums taken from Nexus release/v1.0.0 go.sum at 492534d3c6ade6fe5134c2aaa1ce271ed4909a61. Proposed exception applies only to the server transport adapter; verify upstream license and vulnerability status before release.
