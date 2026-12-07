@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -99,26 +98,25 @@ func TestAuthenticatedWebSocketResumeAndRevocation(t *testing.T) {
 	}
 	var effects atomic.Int32
 	finished := make(chan struct{})
+	router, err := remoteconnect.NewOperationRouter([]remoteconnect.Operation{
+		{Name: "fixture.read", Scopes: []string{"read"}, Handle: func(_ context.Context, g remoteconnect.DeviceGrant, payload json.RawMessage) (json.RawMessage, error) {
+			if g.Scope != "read" || string(payload) != "null" {
+				return nil, remoteconnect.ErrRemoteAdmission
+			}
+			effects.Add(1)
+			return json.RawMessage(`{"value":"ok"}`), nil
+		}},
+		{Name: "fixture.write", Scopes: []string{"full"}, Handle: func(_ context.Context, _ remoteconnect.DeviceGrant, _ json.RawMessage) (json.RawMessage, error) {
+			effects.Add(100)
+			return json.RawMessage("null"), nil
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler, err := gate.ResumeHandler(upgrade, func(s *remoteconnect.RemoteSession) {
 		defer close(finished)
-		for {
-			var request [1]byte
-			if _, err := io.ReadFull(s.Channel(), request[:]); err != nil {
-				return
-			}
-			if err := s.WithAuthorized(s.Context(), func(_ context.Context, g remoteconnect.DeviceGrant) error {
-				if g.Scope != "read" || request[0] != 1 {
-					return remoteconnect.ErrRemoteAdmission
-				}
-				effects.Add(1)
-				return nil
-			}); err != nil {
-				return
-			}
-			if _, err := io.WriteString(s.Channel(), "ok"); err != nil {
-				return
-			}
-		}
+		router.Serve(s)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -160,15 +158,19 @@ func TestAuthenticatedWebSocketResumeAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	client, err := remoteconnect.NewOperationClient(conn)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Write([]byte{1}); err != nil {
-		t.Fatal(err)
-	}
-	var reply [2]byte
-	if _, err := io.ReadFull(conn, reply[:]); err != nil || string(reply[:]) != "ok" || effects.Load() != 1 {
+	reply, err := client.Call(ctx, "fixture.read", json.RawMessage("null"))
+	if err != nil || reply.Status != remoteconnect.OperationOK || string(reply.Payload) != `{"value":"ok"}` || effects.Load() != 1 {
 		t.Fatalf("authenticated effect not confirmed: %v", err)
+	}
+	for _, operation := range []string{"fixture.write", "fixture.unknown"} {
+		reply, err := client.Call(ctx, operation, json.RawMessage("null"))
+		if err != nil || reply.Status != remoteconnect.OperationDenied || effects.Load() != 1 {
+			t.Fatal("scope or operation allowlist not enforced")
+		}
 	}
 	if _, err := gate.Revoke(ctx, grant.DeviceID); err != nil {
 		t.Fatal(err)
@@ -178,8 +180,7 @@ func TestAuthenticatedWebSocketResumeAndRevocation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("active handler survived revocation")
 	}
-	_, _ = conn.Write([]byte{1})
-	if _, err := io.ReadFull(conn, reply[:]); err == nil || effects.Load() != 1 {
+	if _, err := client.Call(ctx, "fixture.read", json.RawMessage("null")); err == nil || effects.Load() != 1 {
 		t.Fatal("revoked channel performed another effect")
 	}
 }
