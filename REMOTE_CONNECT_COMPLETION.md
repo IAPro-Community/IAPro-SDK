@@ -65,3 +65,5 @@ HostRuntime centralizes the existing Publisher, SessionGate, OperationRouter and
 ## Owner approval contract
 
 OwnerApprovalQueue is a reusable local-owner callback. Pending comparisons expose a minimal DTO only; decisions bind the exact offer, device, scope and comparison code, and require an explicit owner action. The consumer still owns local authentication and CSRF. Cancellation, expiry and a single consumed decision prevent stale consent. OwnerDevices projects the active SQLite ledger without exposing reader digests. HostRuntime.CancelPairingOffer cancels the gate's pending channel. Candidate tests and product HTTP/UI wiring remain required.
+
+The shared OwnerHandler exposes exact state/offer/decision/cancel/revoke routes, bounded strict JSON, no cache, and an explicit QR-only secret response. Consumers MUST mount it behind local owner authentication and CSRF; it is not itself authentication. Offline revocation persists through the same ledger while holding the lifecycle mutex, with registry propagation deferred until reconciliation. Neither a queued decision nor local revocation claims remote registry success.

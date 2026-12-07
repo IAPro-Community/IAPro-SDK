@@ -224,10 +224,25 @@ func (h *HostRuntime) IssuePairingOffer(scope string) (PairingOffer, error) {
 func (h *HostRuntime) Revoke(ctx context.Context, deviceID string) (DeviceGrant, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.blocked || h.current == nil || h.current.ctx.Err() != nil || h.current.handler == nil {
+	if ctx == nil || ctx.Err() != nil || !validHostID(deviceID) || h.blocked {
 		return DeviceGrant{}, ErrDeviceGrant
 	}
-	grant, err := h.current.gate.Revoke(ctx, deviceID)
+	var grant DeviceGrant
+	var err error
+	if h.current != nil && h.current.gate != nil && h.current.ctx.Err() == nil && h.current.handler != nil {
+		// All live grant mutations pass through the gate.
+		grant, err = h.current.gate.Revoke(ctx, deviceID)
+	} else {
+		// Admission is inactive. The lifecycle mutex prevents a new gate
+		// from installing until the durable offline revocation finishes.
+		public, enrollmentErr := h.identity.Enrollment()
+		if enrollmentErr != nil {
+			return DeviceGrant{}, enrollmentErr
+		}
+		run, cancel := context.WithTimeout(ctx, remoteEffectTimeout)
+		defer cancel()
+		grant, err = h.ledger.Revoke(run, public.HostID, deviceID, time.Now())
+	}
 	if err != nil {
 		// Ambiguous durable state cannot silently reopen on refresh/restart
 		// of this runtime instance. The product must reconcile before rebuilding.
