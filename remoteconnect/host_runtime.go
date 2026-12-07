@@ -307,3 +307,17 @@ func (h *HostRuntime) OwnerDevices(ctx context.Context) ([]OwnerDevice, error) {
 		}
 	}
 }
+
+// OwnerPairingReady reports whether a new local-owner offer is presently
+// possible. A successful discovery publication is not a connected device.
+func (h *HostRuntime) OwnerPairingReady() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.blocked || h.current == nil || h.current.ctx.Err() != nil || h.current.handler == nil {
+		return false
+	}
+	g := h.current.gate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.closed && VerifyEndpoint(g.endpoint, g.hostKey, time.Now()) == nil
+}

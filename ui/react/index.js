@@ -146,3 +146,6 @@ export { RemotePairingQRCode } from "./remote-qr.js";
 export { RemoteConnectLauncher } from "./remote-launcher.js";
 
 export { RemoteMobileLauncher } from "./remote-mobile.js";
+
+export { createRemoteOwnerClient, REMOTE_OWNER_PATH } from "./remote-owner-client.mjs";
+export { RemoteOwnerPanel } from "./remote-owner-panel.js";

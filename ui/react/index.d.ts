@@ -91,3 +91,6 @@ export * from "./remote-qr.js";
 export * from "./remote-launcher.js";
 
 export * from "./remote-mobile.js";
+
+export * from "./remote-owner-client.mjs";
+export * from "./remote-owner-panel.js";

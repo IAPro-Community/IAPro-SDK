@@ -28,12 +28,16 @@
     "remote-launcher.d.ts",
     "remote-mobile.js",
     "remote-mobile.d.ts",
+    "remote-owner-client.mjs",
+    "remote-owner-client.d.mts",
+    "remote-owner-panel.js",
+    "remote-owner-panel.d.ts",
     "LICENSE",
     "NOTICE"
   ],
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc --noEmit --strict --skipLibCheck --lib ES2022,DOM index.d.ts remote-connect.d.ts remote-controller.d.mts remote-connect-context.d.ts remote-qr.d.ts remote-launcher.d.ts remote-mobile.d.ts",
+    "typecheck": "tsc --noEmit --strict --skipLibCheck --lib ES2022,DOM index.d.ts remote-connect.d.ts remote-controller.d.mts remote-connect-context.d.ts remote-qr.d.ts remote-launcher.d.ts remote-mobile.d.ts remote-owner-client.d.mts remote-owner-panel.d.ts",
     "build:launcher": "node build-launcher.mjs"
   },
   "peerDependencies": {

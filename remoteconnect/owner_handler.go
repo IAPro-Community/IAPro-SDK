@@ -70,9 +70,10 @@ func (h *ownerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		send(struct {
-			Devices []OwnerDevice          `json:"devices"`
-			Pending []PendingOwnerApproval `json:"pending"`
-		}{Devices: devices, Pending: h.queue.Pending()})
+			Devices  []OwnerDevice          `json:"devices"`
+			Pending  []PendingOwnerApproval `json:"pending"`
+			Pairable bool                   `json:"pairable"`
+		}{Devices: devices, Pending: h.queue.Pending(), Pairable: h.host.OwnerPairingReady()})
 	case OwnerAPIPath + "offer":
 		var scope string
 		if !decode(map[string]any{"scope": &scope}) {
@@ -114,6 +115,9 @@ func (h *ownerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// Acceptance is only the local decision, not proof of enrollment.
 		w.WriteHeader(http.StatusAccepted)
+		send(struct {
+			Accepted bool `json:"accepted"`
+		}{Accepted: true})
 	case OwnerAPIPath + "cancel":
 		var id string
 		if !decode(map[string]any{"id": &id}) {
