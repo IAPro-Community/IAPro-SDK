@@ -237,3 +237,58 @@ func (h *HostRuntime) Revoke(ctx context.Context, deviceID string) (DeviceGrant,
 	}
 	return grant, nil
 }
+
+// CancelPairingOffer is an authenticated local-owner operation. It also
+// interrupts a pending comparison without waiting for the UI callback.
+func (h *HostRuntime) CancelPairingOffer(id string) error {
+	if !validRegistryToken(id) {
+		return ErrPairing
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.blocked || h.current == nil || h.current.ctx.Err() != nil || h.current.handler == nil {
+		return ErrPairing
+	}
+	h.current.gate.CancelPairingOffer(id)
+	return nil
+}
+
+// OwnerDevice is an owner-facing projection; discovery digests, public keys
+// and protocol identifiers not required by the UI never leave the ledger.
+type OwnerDevice struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Scope     string `json:"scope"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// OwnerDevices reads the canonical ledger, including while offline. There
+// is no second device database, session cookie or cached authorization.
+func (h *HostRuntime) OwnerDevices(ctx context.Context) ([]OwnerDevice, error) {
+	if ctx == nil || ctx.Err() != nil {
+		return nil, ErrDeviceGrant
+	}
+	public, err := h.identity.Enrollment()
+	if err != nil {
+		return nil, err
+	}
+	devices := make([]OwnerDevice, 0)
+	cursor := ""
+	for {
+		page, err := h.ledger.ActiveDiscoveryPage(ctx, public.HostID, cursor, discoveryBatch)
+		if err != nil || len(page) > discoveryBatch {
+			return nil, ErrDeviceGrant
+		}
+		for _, grant := range page {
+			if grant.validate() != nil || grant.HostID != public.HostID || grant.RevokedAt != 0 ||
+				grant.DeviceID <= cursor || len(devices) >= MaxDeviceGrants {
+				return nil, ErrDeviceGrant
+			}
+			devices = append(devices, OwnerDevice{ID: grant.DeviceID, Label: grant.Label, Scope: grant.Scope, CreatedAt: grant.CreatedAt})
+			cursor = grant.DeviceID
+		}
+		if len(page) < discoveryBatch {
+			return devices, nil
+		}
+	}
+}

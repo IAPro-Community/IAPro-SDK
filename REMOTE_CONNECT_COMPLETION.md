@@ -61,3 +61,7 @@ The Chromium job now builds a loopback-only native Go test host, uses real WSS a
 ## Host lifecycle composition
 
 HostRuntime centralizes the existing Publisher, SessionGate, OperationRouter and DiscoveryReconciler. Only a confirmed signed presence record installs or refreshes the gate. Deactivation closes admission before asynchronous withdrawal; ambiguous revoke/refresh errors block the instance. A global 60/minute stream-attempt cap supplements existing pre-auth concurrency limits; tune with measured production abuse/availability evidence. This is not a generic proxy. Explicit local approval, product operation registration, transport ownership and vault remain consumer responsibilities. Candidate CI required.
+
+## Owner approval contract
+
+OwnerApprovalQueue is a reusable local-owner callback. Pending comparisons expose a minimal DTO only; decisions bind the exact offer, device, scope and comparison code, and require an explicit owner action. The consumer still owns local authentication and CSRF. Cancellation, expiry and a single consumed decision prevent stale consent. OwnerDevices projects the active SQLite ledger without exposing reader digests. HostRuntime.CancelPairingOffer cancels the gate's pending channel. Candidate tests and product HTTP/UI wiring remain required.
