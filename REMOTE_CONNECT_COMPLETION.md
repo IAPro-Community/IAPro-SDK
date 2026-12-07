@@ -57,3 +57,7 @@ The WASM candidate now creates the bounded OperationClient only after authentica
 ## Browser-to-native candidate
 
 The Chromium job now builds a loopback-only native Go test host, uses real WSS and actual browser WebCrypto/IndexedDB/WASM, compares both TLS-derived codes before synthetic owner approval, reloads the browser retaining its key, rotates the endpoint, executes an allowlisted read, denies a higher-scope mutation and tests immediate host revocation against stale discovery. The registry and host vault/ledger are synthetic fixtures, not live D1 or production host persistence. No fixture credentials or binary are distributed. Await exact-head CI; real Cloudflare, host SQLite/OS vault, Nexus UI/API adoption and physical mobile tests remain gates.
+
+## Host lifecycle composition
+
+HostRuntime centralizes the existing Publisher, SessionGate, OperationRouter and DiscoveryReconciler. Only a confirmed signed presence record installs or refreshes the gate. Deactivation closes admission before asynchronous withdrawal; ambiguous revoke/refresh errors block the instance. A global 60/minute stream-attempt cap supplements existing pre-auth concurrency limits; tune with measured production abuse/availability evidence. This is not a generic proxy. Explicit local approval, product operation registration, transport ownership and vault remain consumer responsibilities. Candidate CI required.
