@@ -18,6 +18,10 @@ var (
 		regexp.MustCompile(`(?i)\b(rate[ -]?limit(ed)?|too many requests|http 429|status 429)\b`),
 		regexp.MustCompile(`(?i)\b(quota exceeded|usage limit reached|exceeded your current quota)\b`),
 		regexp.MustCompile(`(?i)\b(capacity reached|temporarily rate-limited)\b`),
+		// Provider diagnostics observed by Nexus terminal adapters.
+		regexp.MustCompile(`(?i)\bresource_exhausted\b`),
+		regexp.MustCompile(`(?i)\byou'?ve (?:hit|reached) your usage limit\b`),
+		regexp.MustCompile(`(?i)\blimit will reset (?:at|in)\b`),
 	}
 
 	authPatterns = []*regexp.Regexp{
@@ -30,6 +34,8 @@ var (
 	quotaExhaustedPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\b(insufficient credits|out of credits|balance too low|billing limit)\b`),
 		regexp.MustCompile(`(?i)\b(credit balance is too low|plan quota exhausted)\b`),
+		regexp.MustCompile(`(?i)\bindividual quota reached\b`),
+		regexp.MustCompile(`(?i)\bplease upgrade your subscription\b`),
 	}
 
 	networkPatterns = []*regexp.Regexp{
@@ -53,6 +59,13 @@ var (
 	retrySecondsRegex = regexp.MustCompile(`(?i)(?:retry|try again|wait)\s+(?:in|after)?\s*(\d+)\s*(?:seconds?|secs?|s)\b`)
 	retryMinutesRegex = regexp.MustCompile(`(?i)(?:retry|try again|wait)\s+(?:in|after)?\s*(\d+)\s*(?:minutes?|mins?|m)\b`)
 	retryHoursRegex   = regexp.MustCompile(`(?i)(?:retry|try again|wait)\s+(?:in|after)?\s*(\d+)\s*(?:hours?|hrs?|h)\b`)
+
+	// resetCompoundRegex matches a provider window reset expressed as a
+	// duration ("resets in 5h30m"). resetAbsoluteTimeRegex matches a clock
+	// time ("resets at 15:30" or "resets at 3pm"), which is resolved against
+	// the local day and rolls to tomorrow when the instant has already passed.
+	resetCompoundRegex     = regexp.MustCompile(`(?i)\bresets?\s+in\s+((?:\d+h)?(?:\d+m)?(?:\d+s)?)\b`)
+	resetAbsoluteTimeRegex = regexp.MustCompile(`(?i)\bresets?\s+(?:at|@)\s+(\d{1,2})(?::(\d{2}))?(?:[ \t]*(am|pm))?(?:$|[[:space:],.;)\]}!?])`)
 )
 
 // Classify inspects an error and output log to determine the failure kind and retry parameters.
@@ -102,12 +115,23 @@ func classifyText(combined string) model.Failure {
 		}
 	}
 
-	// 2. Check Quota Exhaustion
+	// 2. Check Quota Exhaustion. A declared reset time is evidence for a
+	// cooldown: retrying before the window replenishes cannot succeed.
 	for _, p := range quotaExhaustedPatterns {
 		if p.MatchString(combined) {
+			dur := ExtractRetryDuration(combined)
+			var retryAfter *time.Duration
+			var resetAt *time.Time
+			if dur > 0 {
+				retryAfter = &dur
+				t := time.Now().Add(dur)
+				resetAt = &t
+			}
 			return model.Failure{
-				Kind:    model.FailureQuota,
-				Message: "Account quota / credit limit reached",
+				Kind:       model.FailureQuota,
+				Message:    "Account quota / credit limit reached",
+				RetryAfter: retryAfter,
+				ResetAt:    resetAt,
 			}
 		}
 	}
@@ -148,8 +172,48 @@ func classifyText(combined string) model.Failure {
 	}
 }
 
-// ExtractRetryDuration attempts to parse retry cooldown intervals from error messages.
+// ExtractRetryDuration attempts to parse retry cooldown intervals from error
+// messages. Provider quota-window resets are parsed before ordinary retry
+// hints, because they describe the real replenishment instant.
 func ExtractRetryDuration(s string) time.Duration {
+	return extractRetryDurationAt(s, time.Now())
+}
+
+func extractRetryDurationAt(s string, now time.Time) time.Duration {
+	for _, match := range resetCompoundRegex.FindAllStringSubmatch(s, -1) {
+		if duration, err := time.ParseDuration(strings.ToLower(match[1])); err == nil && duration > 0 {
+			return duration
+		}
+	}
+	for _, match := range resetAbsoluteTimeRegex.FindAllStringSubmatch(s, -1) {
+		hour, hourErr := strconv.Atoi(match[1])
+		minute, minuteErr := 0, error(nil)
+		if match[2] != "" {
+			minute, minuteErr = strconv.Atoi(match[2])
+		}
+		if hourErr == nil && minuteErr == nil {
+			if match[3] != "" && (hour < 1 || hour > 12) {
+				continue
+			}
+			switch strings.ToLower(match[3]) {
+			case "pm":
+				if hour < 12 {
+					hour += 12
+				}
+			case "am":
+				if hour == 12 {
+					hour = 0
+				}
+			}
+			if hour >= 0 && hour < 24 && minute >= 0 && minute < 60 {
+				candidate := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
+				if !candidate.After(now) {
+					candidate = time.Date(now.Year(), now.Month(), now.Day()+1, hour, minute, 0, 0, now.Location())
+				}
+				return candidate.Sub(now)
+			}
+		}
+	}
 	for _, unit := range []struct {
 		pattern *regexp.Regexp
 		scale   time.Duration

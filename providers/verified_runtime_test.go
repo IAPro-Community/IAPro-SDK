@@ -99,3 +99,43 @@ func TestRunVerifiedRequiresExactSessionIdentityAndAdmission(t *testing.T) {
 		t.Fatal("missing admission accepted")
 	}
 }
+
+func TestRunVerifiedAdmissionCannotSwallowOrRepeatEffect(t *testing.T) {
+	ctx := context.Background()
+	r := NewRegistry(nil)
+	a := &runtimeFixtureAdapter{}
+	if err := r.Register(ProviderRegistration{Spec: spec.Spec{ID: "fixture"}, Adapter: a}); err != nil {
+		t.Fatal(err)
+	}
+	req := RunRequest{RunID: "run", Model: "model", Account: Account{OwnerID: "owner", Scope: model.AccountScope{
+		ProviderID: "fixture", ProfileID: "profile", AccountID: "physical", IdentityVersion: "generation",
+	}}}
+	var late func(context.Context) error
+	ports := RuntimePorts{
+		Authorize:     func(context.Context, RunRequest) error { return nil },
+		VerifyAccount: func(context.Context, Account) error { return nil },
+		WithAdmission: func(_ context.Context, _ RunRequest, run func(context.Context) error) error {
+			late = run
+			return nil
+		},
+	}
+	if _, err := r.RunVerified(ctx, req, ports, func(Event) error { return nil }); !errors.Is(err, ErrRunDenied) {
+		t.Fatalf("missing effect: %v", err)
+	}
+	if err := late(ctx); !errors.Is(err, ErrRunDenied) || a.calls != 0 {
+		t.Fatalf("late effect: %v calls=%d", err, a.calls)
+	}
+	failure := errors.New("emission failed")
+	ports.WithAdmission = func(ctx context.Context, _ RunRequest, run func(context.Context) error) error {
+		if err := run(ctx); !errors.Is(err, failure) {
+			t.Fatalf("first effect: %v", err)
+		}
+		if err := run(ctx); !errors.Is(err, ErrRunDenied) {
+			t.Fatalf("duplicate effect: %v", err)
+		}
+		return nil
+	}
+	if _, err := r.RunVerified(ctx, req, ports, func(Event) error { return failure }); !errors.Is(err, failure) || a.calls != 1 {
+		t.Fatalf("effect error lost: %v calls=%d", err, a.calls)
+	}
+}

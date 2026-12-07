@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -59,7 +60,11 @@ func (c Client) PreviewStaged(ctx context.Context, dir string) (StagedPreview, e
 	if len(unmerged) != 0 {
 		return StagedPreview{}, ErrInvalidPlan
 	}
-	patch, err := c.read(ctx, dir, "--no-optional-locks", "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--binary", head, "--")
+	index, err := c.read(ctx, dir, "ls-files", "--stage", "-z")
+	if err != nil {
+		return StagedPreview{}, err
+	}
+	patch, err := c.read(ctx, dir, "--no-optional-locks", "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--binary", head, "--")
 	if err != nil {
 		return StagedPreview{}, err
 	}
@@ -67,11 +72,17 @@ func (c Client) PreviewStaged(ctx context.Context, dir string) (StagedPreview, e
 	if err != nil {
 		return StagedPreview{}, err
 	}
-	if current != head {
+	after, err := c.read(ctx, dir, "ls-files", "--stage", "-z")
+	if err != nil {
+		return StagedPreview{}, err
+	}
+	if current != head || !bytes.Equal(index, after) {
 		return StagedPreview{}, ErrStalePlan
 	}
 	h := sha256.New()
 	_, _ = h.Write([]byte(head + "\x00"))
+	_, _ = h.Write(index)
+	_, _ = h.Write([]byte{0})
 	_, _ = h.Write(patch)
 	return StagedPreview{Head: head, Fingerprint: hex.EncodeToString(h.Sum(nil)), Patch: string(patch)}, nil
 }
@@ -101,20 +112,25 @@ func (c Client) CreateWorktree(ctx context.Context, plan WorktreeCreatePlan, adm
 		strings.ContainsAny(plan.Branch, "\x00\r\n") {
 		return ErrInvalidPlan
 	}
-	return admit(ctx, plan, func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if _, err := c.read(ctx, plan.Source, "check-ref-format", "refs/heads/"+plan.Branch); err != nil {
-			return ErrInvalidPlan
-		}
-		kind, err := c.read(ctx, plan.Source, "cat-file", "-t", plan.Base)
-		if err != nil || strings.TrimSpace(string(kind)) != "commit" {
-			return ErrInvalidPlan
-		}
-		if _, err := c.read(ctx, plan.Source, "worktree", "add", "-b", plan.Branch, "--", plan.Destination, plan.Base); err != nil {
-			return errors.Join(ErrUncertain, err)
-		}
-		return nil
+	return runAdmittedEffect(func(effect func() error) error {
+		return admit(ctx, plan, effect)
+	}, func() error {
+		return c.createWorktree(ctx, plan)
 	})
+}
+
+func (c Client) createWorktree(ctx context.Context, plan WorktreeCreatePlan) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := c.read(ctx, plan.Source, "check-ref-format", "refs/heads/"+plan.Branch); err != nil {
+		return ErrInvalidPlan
+	}
+	if err := c.requireCommit(ctx, plan.Source, plan.Base); err != nil {
+		return err
+	}
+	if _, err := c.read(ctx, plan.Source, "worktree", "add", "-b", plan.Branch, "--", plan.Destination, plan.Base); err != nil {
+		return errors.Join(ErrUncertain, err)
+	}
+	return nil
 }

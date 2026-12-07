@@ -33,6 +33,7 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | capacity | Thresholds, projeção de observações por identidade e transições |
 | hud | DTOs e seleção de foco, sem probe |
 | cost | Projeção de evidência reportada/equivalente/inferida/desconhecida e validação de orçamento consultiva |
+| gitops | Git/worktree observations, admitted local index/checkout operations, advisory commit groups, branch and sync suggestions; host owns authorization and model dispatch |
 | lease | Coordenação por CAS/fencing; stores em memória e em arquivo local; o host escolhe o opt-in e impõe o fence no ponto de efeito |
 | ui/react | AI Control, ProviderCard, CostPanel, HUD e ProviderManager controlado; pacote privado até revisão de release |
 
