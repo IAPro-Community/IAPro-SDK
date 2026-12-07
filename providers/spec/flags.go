@@ -147,6 +147,12 @@ func normalize(provider string, args []string, userAliases map[string]map[string
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		// The new opt-in path preserves everything after the CLI's
+		// end-of-options marker as literal positional input.
+		if preserveRepeatedArgs && arg == "--" {
+			result = append(result, args[i:]...)
+			break
+		}
 		flagName := arg
 		flagVal := ""
 		hasInlineVal := false
