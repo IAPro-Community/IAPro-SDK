@@ -54,25 +54,8 @@ export function CostPanel(props: DisplayProps & { summary?: HUDCostSummary | nul
 export function AIControl(props: DisplayProps & { state: HUDState }): ReactElement;
 export function HUD(props: DisplayProps & { state: HUDState }): ReactElement;
 
-export type ProfileActionKind = "CREATE" | "EDIT" | "ENABLE" | "DISABLE" | "LOGIN" | "LOGOUT" | "REFRESH";
-export type ProfileAction =
-  | { kind: "CREATE"; provider: string }
-  | { kind: Exclude<ProfileActionKind, "CREATE">; provider: string; profile: string; revision: string };
-export interface ProviderCatalogItem {
-  id: string;
-  display_name?: string;
-  can_create?: boolean;
-  capabilities?: { login?: boolean; logout?: boolean; usage?: boolean; resume?: boolean };
-}
-export interface ManagedProfile {
-  id: string;
-  provider: string;
-  label: string;
-  enabled: boolean;
-  state: "UNVERIFIED" | "SIGNED_OUT" | "AUTHENTICATED";
-  revision: string;
-  allowed_actions?: Exclude<ProfileActionKind, "CREATE">[];
-}
+import type { ProviderCatalogItem, ManagedProfile, ProfileAction } from "./provider-actions.js";
+export * from "./provider-actions.js";
 export interface ProviderManagerLabels {
   manager: string;
   unavailable: string;
@@ -97,3 +80,17 @@ export function ProviderManager(props: {
   available?: boolean;
   onAction?: (action: ProfileAction) => void;
 }): ReactElement;
+
+export * from "./remote-connect.js";
+
+export * from "./remote-controller.mjs";
+export * from "./remote-connect-context.js";
+
+export * from "./remote-qr.js";
+
+export * from "./remote-launcher.js";
+
+export * from "./remote-mobile.js";
+
+export * from "./remote-owner-client.mjs";
+export * from "./remote-owner-panel.js";

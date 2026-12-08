@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Remote Connect IndexedDB conformance (test only)</title>
+<h1>Native IndexedDB conformance</h1>
+<p id="result" role="status">Not run</p>
+<button type="button" id="run">Run on isolated HTTPS test origin</button>
+<script type="module">
+import {openRemoteIdentityStore} from "../../client/identity-store.mjs";
+import {hostIDFromPublicKey} from "../../client/peer.mjs";
+
+const result = document.querySelector("#result");
+const button = document.querySelector("#run");
+const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+function check(value, label) { if (!value) throw new Error(label); }
+async function rejects(fn, label) {
+  try { await fn(); } catch { return; }
+  throw new Error(label);
+}
+
+button.addEventListener("click", async () => {
+  // Never create synthetic identities on a real deployment origin.
+  if (location.protocol !== "https:" || location.hostname !== "remoteconnect.test") {
+    result.textContent = "FAIL: use the isolated https://remoteconnect.test origin";
+    return;
+  }
+  button.disabled = true;
+  let a, b;
+  try {
+    const host = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+    const pin = encode(await crypto.subtle.exportKey("raw", host.publicKey));
+    const hostID = await hostIDFromPublicKey(pin);
+    const now = Math.floor(Date.now() / 1000);
+    async function endpoint(sequence, subdomain = "fixture") {
+      const record = {version: 1, host_id: hostID, url: "https://" + subdomain + ".trycloudflare.com",
+        sequence, issued_at: now, expires_at: now + 900};
+      const canonical = ["iapro.remoteconnect.endpoint.v1", hostID, record.url, sequence, now, now + 900, ""].join("\n");
+      record.signature = encode(await crypto.subtle.sign("Ed25519", host.privateKey, new TextEncoder().encode(canonical)));
+      return record;
+    }
+    await rejects(() => openRemoteIdentityStore("https://other.test"), "wrong origin accepted");
+    a = await openRemoteIdentityStore(location.origin);
+    b = await openRemoteIdentityStore(location.origin);
+    check(await a.load(pin) === null, "new pin unexpectedly exists");
+    const created = await a.create(pin);
+    check((await a.listMachines()).some(m => m.id === hostID && m.enrollment === "PENDING"), "pending identity not listed");
+    check(await a.resolveHostPin(hostID) === null, "pending pin exposed for resume");
+    check(created.private_key.extractable === false, "extractable key");
+    await rejects(() => b.create(pin), "duplicate identity accepted");
+    const loaded = await b.load(pin);
+    check(loaded.device_public_key === created.device_public_key, "key changed across connections");
+    const prepared = await a.prepareDiscovery(pin, "read");
+    check(prepared.readerHash.length === 43, "missing reader digest");
+    await rejects(() => b.prepareDiscovery(pin, "full"), "credential replaced across tabs");
+    await rejects(() => b.withDiscoveryCredential(pin, () => true), "pending credential usable");
+    await rejects(() => a.confirmDiscoveryApproval(pin, prepared.readerHash, "full"), "scope mismatch accepted");
+    await a.confirmDiscoveryApproval(pin, prepared.readerHash, "read");
+    const listed = (await b.listMachines()).find(m => m.id === hostID);
+    check(listed?.enrollment === "LOCAL_APPROVED" && Object.keys(listed).length === 2, "unsafe machine DTO");
+    check(await b.resolveHostPin(hostID) === pin, "approved pin not resolved");
+    check((await b.load(pin)).discovery === undefined, "envelope exposed in identity model");
+    const token = await b.withDiscoveryCredential(pin, (reader, scope) => {
+      check(scope === "read" && reader.length === 43 && reader !== prepared.readerHash, "invalid discovery credential");
+      return reader;
+    });
+    const one = await endpoint(1), two = await endpoint(2), three = await endpoint(3);
+    await a.acceptEndpoint(pin, one, now);
+    // Both database connections race over the same replay floor.
+    await Promise.allSettled([a.acceptEndpoint(pin, two, now), b.acceptEndpoint(pin, three, now)]);
+    check((await a.load(pin)).sequence === 3, "lost sequence update");
+    await rejects(() => b.acceptEndpoint(pin, two, now), "stale sequence accepted");
+    await rejects(async () => b.acceptEndpoint(pin, await endpoint(3, "different"), now), "equivocation accepted");
+    await b.acceptEndpoint(pin, three, now);
+    a.close(); b.close();
+    a = await openRemoteIdentityStore(location.origin);
+    check((await a.load(pin)).sequence === 3, "sequence lost across reopen");
+    check(await a.withDiscoveryCredential(pin, reader => reader) === token, "credential changed across reopen");
+    result.textContent = "PASS: native IndexedDB, nonextractable keys, replay floor and discovery credential persistence";
+  } catch (error) {
+    result.textContent = "FAIL: " + error.message;
+  } finally {
+    a?.close(); b?.close();
+    button.disabled = false;
+  }
+});
+</script>

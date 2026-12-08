@@ -217,3 +217,31 @@ func (s *SQLiteDeviceGrants) AcknowledgeRegistryRevocation(ctx context.Context, 
 	}
 	return nil
 }
+
+// ActiveDiscoveryPage enumerates immutable, locally approved grants in a
+// stable order. The caller owns a cursor; repeating a page after restart is
+// safe because registry allow is idempotent. Revoked rows are never returned.
+func (s *SQLiteDeviceGrants) ActiveDiscoveryPage(ctx context.Context, hostID, after string, limit int) ([]DeviceGrant, error) {
+	if !validHostID(hostID) || (after != "" && !validHostID(after)) || limit < 1 || limit > MaxDeviceGrants {
+		return nil, ErrDeviceGrant
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+grantColumns+
+		" FROM remoteconnect_device_grants WHERE host_id = ? AND revoked_at = 0 AND device_id > ? ORDER BY device_id LIMIT ?",
+		hostID, after, limit)
+	if err != nil {
+		return nil, ErrDeviceGrant
+	}
+	defer rows.Close()
+	var grants []DeviceGrant
+	for rows.Next() {
+		g, err := scanGrant(rows)
+		if err != nil {
+			return nil, err
+		}
+		grants = append(grants, g)
+	}
+	if rows.Err() != nil {
+		return nil, ErrDeviceGrant
+	}
+	return grants, nil
+}
