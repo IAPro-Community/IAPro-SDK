@@ -71,3 +71,7 @@ The shared OwnerHandler exposes exact state/offer/decision/cancel/revoke routes,
 ## Shared owner UI
 
 The owner API now reports actual pairing readiness and returns explicit JSON for decision acceptance (not enrollment). The shared React owner panel uses a bounded read-only polling loop and an injected authenticated JSON transport; it reuses the SDK QR, device list and pairing components. Owner approval requires entering the code from the other device and a local label. No automatic mutation retry, external QR service, or persistent invitation secret. Candidate consumer verification and production package publication remain required.
+
+## Owner decision reconciliation
+
+The shared owner panel now keeps a submitted decision tied to its exact device and scope until the durable ledger reports that grant. Queue disappearance or a failed refresh is not enrollment confirmation; expiry without proof is presented as ambiguous. Concurrent approval is disabled while a decision is unconfirmed. Added regression coverage for empty queue, unrelated grant, wrong scope, read failure, expiry and confirmation. The candidate package still requires independent review and immutable consumer promotion.
