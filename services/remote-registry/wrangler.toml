@@ -1,0 +1,27 @@
+name = "nexus-connect"
+account_id = "7f26f1ff5dae030b2c2b9d382f13c54a"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "connect.nexus.iapro.club/*", zone_name = "iapro.club" }
+]
+
+[vars]
+APP_ORIGIN = "https://connect.nexus.iapro.club"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nexus-connect-registry"
+account_id = "7f26f1ff5dae030b2c2b9d382f13c54a"
+# Replace only after approving the account and the free-tier database.
+database_id = "a0c5ae9e-6391-4fbf-a069-37e72808d630"
+
+[[ratelimits]]
+name = "LIMITER"
+# Example: allocate an unused namespace in the target account.
+namespace_id = "1907212501"
+[ratelimits.simple]
+limit = 60
+period = 60
