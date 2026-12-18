@@ -73,8 +73,18 @@ func (d *ExecDecoder) consume(line []byte) error {
 	if json.Unmarshal(e.Part, &p) != nil || !validID(p.ID) || p.SessionID != e.SessionID {
 		return ErrInvalidEvent
 	}
-	expected := map[string]string{"step_start": "step-start", "step_finish": "step-finish", "text": "text", "tool_use": "tool", "reasoning": "reasoning"}
-	if expected[e.Type] == "" || expected[e.Type] != p.Type {
+	var expected string
+	switch e.Type {
+	case "step_start":
+		expected = "step-start"
+	case "step_finish":
+		expected = "step-finish"
+	case "text", "reasoning":
+		expected = e.Type
+	case "tool_use":
+		expected = "tool"
+	}
+	if expected == "" || expected != p.Type {
 		return ErrInvalidEvent
 	}
 	// Duplicate terminal parts are common in event streams. Compare only the
