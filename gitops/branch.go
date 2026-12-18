@@ -117,8 +117,14 @@ func (c Client) applyBranch(ctx context.Context, plan BranchPlan) error {
 		checkout = plan.Destination
 		expectedBranch, expectedHead = targetRef, plan.Target
 	}
-	if _, err := c.read(ctx, plan.Directory, args...); err != nil {
-		return errors.Join(ErrUncertain, err)
+	var mutationErr error
+	if plan.Action == CreateBranch {
+		_, mutationErr = c.read(ctx, plan.Directory, args...)
+	} else {
+		mutationErr = c.checkoutMutation(ctx, plan.Directory, args...)
+	}
+	if mutationErr != nil {
+		return errors.Join(ErrUncertain, mutationErr)
 	}
 	actualHead, err := c.Head(ctx, checkout)
 	if err != nil || actualHead != expectedHead {

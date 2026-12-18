@@ -83,7 +83,7 @@ func (c Client) removeWorktree(ctx context.Context, plan WorktreeRemovePlan) err
 	if err != nil || current != plan.ExpectedHead {
 		return ErrStalePlan
 	}
-	if _, err := c.read(ctx, source, "worktree", "remove", "--", target); err != nil {
+	if err := c.checkoutMutation(ctx, source, "worktree", "remove", "--", target); err != nil {
 		return errors.Join(ErrUncertain, err)
 	}
 	return nil

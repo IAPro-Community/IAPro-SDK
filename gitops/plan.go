@@ -129,7 +129,7 @@ func (c Client) createWorktree(ctx context.Context, plan WorktreeCreatePlan) err
 	if err := c.requireCommit(ctx, plan.Source, plan.Base); err != nil {
 		return err
 	}
-	if _, err := c.read(ctx, plan.Source, "worktree", "add", "-b", plan.Branch, "--", plan.Destination, plan.Base); err != nil {
+	if err := c.checkoutMutation(ctx, plan.Source, "worktree", "add", "-b", plan.Branch, "--", plan.Destination, plan.Base); err != nil {
 		return errors.Join(ErrUncertain, err)
 	}
 	return nil
