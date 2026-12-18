@@ -1,0 +1,22 @@
+# Build and test artifacts
+*.test
+*.out
+coverage.out
+/dist/
+
+# Local tooling and editor state
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local environment and secrets — never commit credentials
+.env
+.env.*
+!.env.example
+
+# Node (ui/react, services/remote-registry)
+node_modules/
+
+# Wrangler local state (services/remote-registry)
+.wrangler/
