@@ -23,3 +23,5 @@ New tests exercise local primitives. No real user credentials or session records
 Additional extraction from Nexus source commit above:
 - providers/parsers/codex/usage.go: app-server quota response mapping from internal/core/provider/adapters/codex/app_server_usage.go and codex.go, with stricter identity and missing-value gates. Synthetic tests; no upstream personal data copied.
 - providers/contract.go: provider-neutral host ports adapted from internal/core/provider/provider.go. No product runtime or credentials copied.
+
+- coordination/concrete.go: concrete request admission from Nexus release/v1.0.0 internal/nexus/runner/coordination.go (source blob 9390a236ff93f5ac88d56c325ff0d93e117b12ec); public opt-in validator preserves structural validation. Tests derived from coordination_test.go (blob ea73610876498d9f5f15e2953ad4ee50d2c45415) and extended with synthetic fixtures. Legal review still required before release.
