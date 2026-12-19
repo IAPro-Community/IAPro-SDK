@@ -25,7 +25,7 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | model / classifier / quota | Tipos, classificação de falhas e elegibilidade |
 | providers/spec | Contratos de sete CLIs e goldens; metadados de flags não são autorização de execução |
 | providers/parsers | Normalização de respostas Claude/Gemini/Codex já obtidas pelo host |
-| providers | Contratos de adapters, cache de quota com escopo de identidade, execução Codex/Gemini/Claude, contador monotônico de uso e transporte RPC Codex com launch autorizado |
+| providers | Contratos de adapters, catálogo de modelos com fonte e escopo, cache de quota por identidade, execução Codex/Gemini/Claude, runtime OpenCode experimental opt-in, contador monotônico de uso e transporte RPC Codex com launch autorizado |
 | providers/conformance | Vocabulário de desfecho e gate de cadeia compartilhado; asserções reutilizáveis pelos adapters dos hosts |
 | runtime | Descoberta de binários e ambiente com isolamento de variáveis Windows |
 | routing | Gate de fallback e transições de handoff; execução, CAS e evidência pertencem ao host |
@@ -49,7 +49,7 @@ A base inicial é deliberadamente pequena. Módulos não implementados não deve
 | Claude | fixtures | parser | runtime stream-json (single-shot novo) e fixture subprocesso | pendente |
 | Gemini | fixtures | parser | runtime stream-json e fixture subprocesso | pendente |
 | AGY | fixtures | pendente | pendente | pendente |
-| OpenCode | fixtures | não comprovado | pendente | pendente |
+| OpenCode | fixtures | não comprovado | parser JSONL e fresh exec experimental; exige verificador terminal do host | pendente; não habilitado automaticamente |
 | Cursor | fixtures | não comprovado | pendente | pendente |
 
 A integração do Calango requer versão pinada com checksums, CI e revisão do host; não anunciar SDK estável nem ativar handoff automático até validar persistência, credenciais e efeitos reais. A migração do Nexus foi explicitamente adiada pelo mantenedor.
