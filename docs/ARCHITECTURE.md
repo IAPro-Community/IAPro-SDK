@@ -72,6 +72,16 @@ The dedicated Codex quota adapter now centralizes identity generation, local aut
 
 `providers.UsageCounter` accumulates cumulative streaming counters monotonically: a duplicated, late or out-of-order event never lowers the total, a missing side stays unknown instead of becoming zero, and `Fill` only writes the sides that were observed. Hosts keep their own estimate and ledger policy.
 
+### Shared lifecycle for non-turn subprocesses
+
+`process.Start(cmd, Options)` returns a value `Command` with private fields; `Command.Wait` reaps and releases group resources after the cancellation callback has finished. Configure I/O before Start; retain one owner, call Wait exactly once, and do not copy a command after beginning that use. No mutex/Once is copied. `RunWithOptions` delegates this lifecycle while retaining its decoder, bounded diagnostics and classification.
+
+`CheckLoginStatusWithOptions` and `StartStdioRPCWithOptions` reuse that lifecycle without pretending a login status or quota RPC is a model turn. Their original APIs retain zero-option behavior for external consumers. `DedicatedQuotaConfig.ProcessOptions` applies to both its login command and app-server. The host still chooses the verified executable, HOME, environment, working directory, arguments, authorization and when to cancel; RPC keeps its framing/pipes/serialization and owns Wait through idempotent Close.
+
+Explicit `ProcessGroup:true` fails closed if Windows job allocation/assignment fails or if the platform supports neither POSIX groups nor Windows jobs. Setup and arm run in the goroutine performing Start; failure before execution kills/reaps/releases before returning. An already externally started command or an error after execution cannot acquire a no-dispatch certificate. Groups/jobs manage cancellation and lifecycle, not tool authorization, sandboxing or containment of a deliberately evasive process.
+
+Portable regressions launch the test executable and observe an owned descendant on loopback before cancelling; cover status, concurrent Close and cancellation of a pending RPC. Windows failure cases require an actual suspended process to remain unexecuted and be reaped. Fixture authentication/quota are not real provider evidence.
+
 ## Provider Manager lifecycle and adapter boundary (#13–#16)
 
 The stacked lifecycle slice adds ProfileService with owner-scoped Create/Get/List, revision-checked rename and enable/disable, explicit login/logout and independent refresh. Host ProfileStore implements durable CAS/uniqueness; WithExclusive must coordinate auth, profile edits and dispatch across physical aliases, retain ambiguous fences and hold the boundary until completion. The service writes UNVERIFIED before external auth effects or refresh. Successful CLI login alone is never authentication evidence. Stored status is advisory: host must verify identity, enabled state and authorization again for dispatch. No credential is stored, imported or deleted by the SDK.

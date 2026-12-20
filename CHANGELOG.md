@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — shared non-turn subprocess lifecycle
+
+- Add `process.Start`/`Command.Wait` so ordinary authorized commands and stdio transports share the turn runner's setup/start/arm/wait/release mechanics without inventing model events or decoders.
+- Add Codex `CheckLoginStatusWithOptions`, `StartStdioRPCWithOptions` and `DedicatedQuotaConfig.ProcessOptions`; existing entry points retain zero-option behavior. Login status and the quota app-server can both request descendant cleanup.
+- Fail before execution when a requested Windows job cannot be created/assigned or the platform cannot supply process-group cleanup. Preserve the distinction between no dispatch and an actual failed process.
+- Add real subprocess regressions for cancelled login, concurrent RPC Close, pending RPC cancellation, default status classification and dispatch failures; do not change host credential, environment, permission or quota policy.
+
 ## Unreleased — bounded version discovery across invalidation
 
 - Keep the active CLI version-probe limit across cache invalidation and cancelled waiters. Invalidated runners retain their slot until they actually return; the new generation cannot start additional subprocesses beyond the bound.

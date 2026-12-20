@@ -31,6 +31,16 @@ var (
 	procResumeThread             = kernel32.NewProc("ResumeThread")
 )
 
+// Isolate the OS allocation boundary so failure tests can prove that a
+// requested job never degrades into an uncontained, runnable subprocess.
+var createProcessJob = func() (syscall.Handle, error) {
+	handle, _, err := procCreateJobObject.Call(0, 0)
+	if handle == 0 {
+		return 0, err
+	}
+	return syscall.Handle(handle), nil
+}
+
 // threadEntry32 mirrors THREADENTRY32 from the Windows API.
 type threadEntry32 struct {
 	Size           uint32
@@ -55,23 +65,21 @@ var windowsJobs sync.Map // map[*exec.Cmd]syscall.Handle
 // goroutine that waited for that field would read it concurrently with the
 // write, which the race detector reports. The SDK owns Start, so it can arm
 // the job right after it instead of polling.
-func configureProcessGroup(cmd *exec.Cmd) {
-	handle, _, err := procCreateJobObject.Call(0, 0)
-	if handle == 0 {
-		// Keep the turn runnable: the CLI runs without a job object and a
-		// cancellation then kills only the direct child.
-		_ = err
-		return
+func configureProcessGroup(cmd *exec.Cmd) error {
+	handle, err := createProcessJob()
+	if err != nil || handle == 0 {
+		return fmt.Errorf("process: create requested job object: %w", err)
 	}
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CreationFlags |= createSuspended
-	windowsJobs.Store(cmd, syscall.Handle(handle))
+	windowsJobs.Store(cmd, handle)
 	cmd.Cancel = func() error {
 		killProcessGroup(cmd)
 		return nil
 	}
+	return nil
 }
 
 // armProcessGroup assigns the started CLI to its job object and resumes it.

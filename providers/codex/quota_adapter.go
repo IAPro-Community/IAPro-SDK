@@ -12,6 +12,7 @@ import (
 	"github.com/IAPro-Community/IAPro-SDK/model"
 	"github.com/IAPro-Community/IAPro-SDK/providers"
 	parser "github.com/IAPro-Community/IAPro-SDK/providers/parsers/codex"
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 // DedicatedQuotaConfig contains host-authorized ports. The host establishes
@@ -25,6 +26,8 @@ type DedicatedQuotaConfig struct {
 	AppServer Launch
 	SameHome  func(string, string) bool
 	Now       func() time.Time
+	// ProcessOptions applies to both login status and the quota app-server.
+	ProcessOptions process.Options
 }
 
 // DedicatedQuota supplies the shared identity/authentication/probe lifecycle.
@@ -80,7 +83,7 @@ func (q *DedicatedQuota) InspectAuth(ctx context.Context, a providers.Account) (
 	if err := q.verify(ctx, a); err != nil {
 		return providers.Authentication{}, err
 	}
-	ok, err := CheckLoginStatus(ctx, q.cfg.Login)
+	ok, err := CheckLoginStatusWithOptions(ctx, q.cfg.Login, q.cfg.ProcessOptions)
 	if err != nil {
 		return providers.Authentication{}, providers.ErrIdentityMismatch
 	}
@@ -102,7 +105,7 @@ func (q *DedicatedQuota) GetUsage(ctx context.Context, a providers.Account) (mod
 	if err := q.verify(ctx, a); err != nil {
 		return model.UsageSnapshot{}, err
 	}
-	rpc, err := StartStdioRPC(ctx, q.cfg.AppServer)
+	rpc, err := StartStdioRPCWithOptions(ctx, q.cfg.AppServer, q.cfg.ProcessOptions)
 	if err != nil {
 		return model.UsageSnapshot{}, err
 	}

@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/IAPro-Community/IAPro-SDK/providers"
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 const maxRPCLine = 4 * 1024 * 1024
@@ -22,17 +22,23 @@ const maxRPCMessages = 512
 // StdioRPC owns a single transient app-server. The host must hold the
 // account's maintenance lease and pass an isolated, trusted launch function.
 type StdioRPC struct {
-	cmd    *exec.Cmd
-	cancel context.CancelFunc
-	in     io.WriteCloser
-	out    io.ReadCloser
-	reader *bufio.Reader
-	mu     sync.Mutex
-	once   sync.Once
-	nextID uint64
+	command process.Command
+	cancel  context.CancelFunc
+	in      io.WriteCloser
+	out     io.ReadCloser
+	reader  *bufio.Reader
+	mu      sync.Mutex
+	once    sync.Once
+	nextID  uint64
 }
 
 func StartStdioRPC(ctx context.Context, launch Launch) (*StdioRPC, error) {
+	return StartStdioRPCWithOptions(ctx, launch, process.Options{})
+}
+
+// StartStdioRPCWithOptions starts the same transient transport with explicit
+// descendant cleanup. The returned transport owns Wait through its Close.
+func StartStdioRPCWithOptions(ctx context.Context, launch Launch, opts process.Options) (*StdioRPC, error) {
 	if launch == nil || ctx.Err() != nil {
 		return nil, ErrLaunch
 	}
@@ -55,13 +61,14 @@ func StartStdioRPC(ctx context.Context, launch Launch) (*StdioRPC, error) {
 		cancel()
 		return nil, ErrLaunch
 	}
-	if err := cmd.Start(); err != nil {
+	command, err := process.Start(cmd, opts)
+	if err != nil {
 		_ = in.Close()
 		_ = out.Close()
 		cancel()
 		return nil, ErrLaunch
 	}
-	return &StdioRPC{cmd: cmd, cancel: cancel, in: in, out: out, reader: bufio.NewReaderSize(out, maxRPCLine)}, nil
+	return &StdioRPC{command: command, cancel: cancel, in: in, out: out, reader: bufio.NewReaderSize(out, maxRPCLine)}, nil
 }
 
 // Close cancels and reaps the owned process. No diagnostic payload is exposed.
@@ -70,7 +77,7 @@ func (r *StdioRPC) Close() error {
 		r.cancel()
 		_ = r.in.Close()
 		_ = r.out.Close()
-		_ = r.cmd.Wait()
+		_ = r.command.Wait()
 	})
 	return nil
 }

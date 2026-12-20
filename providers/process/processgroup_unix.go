@@ -11,7 +11,7 @@ import (
 // cancellation kill the whole group. The direct child is the group leader, so
 // a negative pid reaches every process the CLI spawned that inherited the
 // group, including ones created after cancellation started.
-func configureProcessGroup(cmd *exec.Cmd) {
+func configureProcessGroup(cmd *exec.Cmd) error {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -22,6 +22,7 @@ func configureProcessGroup(cmd *exec.Cmd) {
 		}
 		return nil
 	}
+	return nil
 }
 
 // armProcessGroup has nothing to arm after Start: the process group is a
