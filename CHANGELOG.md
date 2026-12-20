@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Windows job ownership cleanup
+
+- Configure requested Windows jobs with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before any subprocess starts. Failure to configure ownership closes the handle and refuses dispatch.
+- Terminate remaining Windows descendants when `Command.Wait` closes its job after normal CLI exit, and when the owning process is terminated before its Go cancellation/defer cleanup can run. Zero-option commands retain their existing behavior; no corresponding abrupt-owner-death guarantee is added on POSIX.
+- Add real Windows process regressions for successful Wait with a live descendant and forced owner death with a live CLI/grandchild. An outer cleanup job remains open throughout assertions, so cleanup cannot manufacture the observed result.
+
 ## Unreleased — shared non-turn subprocess lifecycle
 
 - Add `process.Start`/`Command.Wait` so ordinary authorized commands and stdio transports share the turn runner's setup/start/arm/wait/release mechanics without inventing model events or decoders.

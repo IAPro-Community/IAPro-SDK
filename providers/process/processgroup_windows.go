@@ -15,14 +15,20 @@ import (
 // API; the remaining calls are declared through NewLazyDLL so this package
 // keeps its zero third-party dependency rule.
 const (
-	createSuspended     = 0x00000004
-	processSetQuota     = 0x0100
-	threadSuspendResume = 0x0002
+	createSuspended                   = 0x00000004
+	processSetQuota                   = 0x0100
+	threadSuspendResume               = 0x0002
+	jobObjectExtendedLimitInformation = 9
+	jobObjectLimitKillOnClose         = 0x00002000
+	// Win32 ABI: JOBOBJECT_EXTENDED_LIMIT_INFORMATION is112bytes on32bit
+	// and144 on64bit. Its header is two LARGE_INTEGERs followed by a DWORD.
+	jobExtendedLimitSize = 112 + 8*(unsafe.Sizeof(uintptr(0))-4)
 )
 
 var (
 	kernel32                     = syscall.NewLazyDLL("kernel32.dll")
 	procCreateJobObject          = kernel32.NewProc("CreateJobObjectW")
+	procSetInformationJobObject  = kernel32.NewProc("SetInformationJobObject")
 	procAssignProcessToJobObject = kernel32.NewProc("AssignProcessToJobObject")
 	procTerminateJobObject       = kernel32.NewProc("TerminateJobObject")
 	procThread32First            = kernel32.NewProc("Thread32First")
@@ -37,6 +43,22 @@ var createProcessJob = func() (syscall.Handle, error) {
 	handle, _, err := procCreateJobObject.Call(0, 0)
 	if handle == 0 {
 		return 0, err
+	}
+	// The handle is not inheritable. Closing the last owner handle must kill
+	// every member even when the owner is terminated before Go cleanup runs.
+	var limits struct {
+		perProcessTime int64
+		perJobTime     int64
+		flags          uint32
+		_              [jobExtendedLimitSize - 20]byte
+	}
+	limits.flags = jobObjectLimitKillOnClose
+	if ok, _, setErr := procSetInformationJobObject.Call(
+		handle, jobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits),
+	); ok == 0 {
+		_ = syscall.CloseHandle(syscall.Handle(handle))
+		return 0, fmt.Errorf("process: configure job ownership: %w", setErr)
 	}
 	return syscall.Handle(handle), nil
 }

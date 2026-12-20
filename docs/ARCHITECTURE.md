@@ -80,6 +80,8 @@ The dedicated Codex quota adapter now centralizes identity generation, local aut
 
 Explicit `ProcessGroup:true` fails closed if Windows job allocation/assignment fails or if the platform supports neither POSIX groups nor Windows jobs. Setup and arm run in the goroutine performing Start; failure before execution kills/reaps/releases before returning. An already externally started command or an error after execution cannot acquire a no-dispatch certificate. Groups/jobs manage cancellation and lifecycle, not tool authorization, sandboxing or containment of a deliberately evasive process.
 
+Requested Windows jobs also enable `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before Start. The handle is not inheritable: normal Wait closes it and terminates any remaining job members, while abrupt owner termination closes the last owner handle without depending on Go cancellation or defers. Failure to configure that limit is a pre-dispatch error. This is Windows job ownership behavior, not sandboxing or a POSIX guarantee after abrupt owner death; zero-option callers are unchanged.
+
 Portable regressions launch the test executable and observe an owned descendant on loopback before cancelling; cover status, concurrent Close and cancellation of a pending RPC. Windows failure cases require an actual suspended process to remain unexecuted and be reaped. Fixture authentication/quota are not real provider evidence.
 
 ## Provider Manager lifecycle and adapter boundary (#13–#16)
