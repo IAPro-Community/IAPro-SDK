@@ -2,13 +2,16 @@
 
 package process
 
-import "os/exec"
+import (
+	"errors"
+	"os/exec"
+)
 
-// configureProcessGroup keeps the package buildable on platforms without a
-// POSIX process group or a Windows job object. Cancellation keeps the default
-// behavior of the host's command; descendants are the host's responsibility
-// there.
-func configureProcessGroup(cmd *exec.Cmd) {}
+var errUnsupportedProcessGroup = errors.New("process: descendant cleanup unsupported on this platform")
+
+// Requested descendant cleanup cannot silently become direct-child cleanup.
+// Options{} still leaves the host's command behavior unchanged.
+func configureProcessGroup(cmd *exec.Cmd) error { return errUnsupportedProcessGroup }
 
 // armProcessGroup has nothing to arm on these platforms.
 func armProcessGroup(cmd *exec.Cmd) error { return nil }

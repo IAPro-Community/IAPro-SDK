@@ -10,6 +10,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/IAPro-Community/IAPro-SDK/providers/process"
 )
 
 const maxAuthMetadata = 4 * 1024 * 1024
@@ -52,6 +54,12 @@ func (b *statusBuffer) Write(p []byte) (int, error) {
 // CheckLoginStatus runs an authorized codex login status command, never login,
 // logout or token refresh. Unknown output is an explicit error, not a guess.
 func CheckLoginStatus(ctx context.Context, launch Launch) (bool, error) {
+	return CheckLoginStatusWithOptions(ctx, launch, process.Options{})
+}
+
+// CheckLoginStatusWithOptions preserves status parsing, time/output limits and
+// host-authorized launch while selecting the shared subprocess lifecycle.
+func CheckLoginStatusWithOptions(ctx context.Context, launch Launch, opts process.Options) (bool, error) {
 	if launch == nil {
 		return false, ErrLaunch
 	}
@@ -65,11 +73,14 @@ func CheckLoginStatus(ctx context.Context, launch Launch) (bool, error) {
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
-	err = cmd.Run()
+	command, err := process.Start(cmd, opts)
+	if err == nil {
+		err = command.Wait()
+	}
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	if cmd.Process == nil {
+	if cmd.Process == nil || errors.Is(err, process.ErrNotDispatched) {
 		return false, ErrLaunch
 	}
 	output := strings.ToLower(stdout.buffer.String() + "\n" + stderr.buffer.String())

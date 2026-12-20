@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Windows job ownership cleanup
+
+- Configure requested Windows jobs with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before any subprocess starts. Failure to configure ownership closes the handle and refuses dispatch.
+- Terminate remaining Windows descendants when `Command.Wait` closes its job after normal CLI exit, and when the owning process is terminated before its Go cancellation/defer cleanup can run. Zero-option commands retain their existing behavior; no corresponding abrupt-owner-death guarantee is added on POSIX.
+- Add real Windows process regressions for successful Wait with a live descendant and forced owner death with a live CLI/grandchild. An outer cleanup job remains open throughout assertions, so cleanup cannot manufacture the observed result.
+
+## Unreleased — shared non-turn subprocess lifecycle
+
+- Add `process.Start`/`Command.Wait` so ordinary authorized commands and stdio transports share the turn runner's setup/start/arm/wait/release mechanics without inventing model events or decoders.
+- Add Codex `CheckLoginStatusWithOptions`, `StartStdioRPCWithOptions` and `DedicatedQuotaConfig.ProcessOptions`; existing entry points retain zero-option behavior. Login status and the quota app-server can both request descendant cleanup.
+- Fail before execution when a requested Windows job cannot be created/assigned or the platform cannot supply process-group cleanup. Preserve the distinction between no dispatch and an actual failed process.
+- Add real subprocess regressions for cancelled login, concurrent RPC Close, pending RPC cancellation, default status classification and dispatch failures. Portable liveness checks distinguish native Winsock refusal from Go's synthetic POSIX errno on Windows; host credential, environment, permission and quota policy remain unchanged.
+
+## Unreleased — bounded version discovery across invalidation
+
+- Keep the active CLI version-probe limit across cache invalidation and cancelled waiters. Invalidated runners retain their slot until they actually return; the new generation cannot start additional subprocesses beyond the bound.
+- Add concurrent invalidation regressions for active/cancelled waiters, capacity recovery and stale-generation completion without changing the public cache API.
+
 ## Unreleased — shared capacity pacing, measured-percent predicate and multi-home PATH
 
 - Add `capacity.DetermineCollectionInterval`: degraded states poll faster, failures back off, low-power hosts poll rarely and a probe floor is always honored. The host keeps the polling loop.
