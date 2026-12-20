@@ -2,15 +2,17 @@
 
 Status: pré-alpha. O SDK é biblioteca, não um segundo control plane. Nexus e Calango mantêm seus próprios bancos, runtime de domínio, autenticação de usuários, orçamento, aprovações, UX e releases.
 
-## Implementado neste recorte
+## Base histórica S0
 
 - `model`: contratos neutros de identidade de conta, provider, uso, capabilities e falhas.
 - `classifier`: classificação e intervalo de retry extraídos do Nexus, sem executar ações.
 - `quota`: projeção de snapshots já obtidos pelo host e gates de elegibilidade. Não consulta credenciais ou rede. Seleção de modelo, frescor, autorização, orçamento e efeitos externos precisam de validação pelo host. Estados UNKNOWN e UNSUPPORTED não são permissão automática. Preservamos comportamento upstream para caracterização; revisar casos de status ERROR, janelas expiradas, grupos/modelos e cooldown antes de integrar em decisões automáticas.
 
-## Próximas fases
+## Fases previstas na base S0
 
 S1 provider specs e discovery (desacoplar runtime); S2 contas, probes, escopo e cache; S3 routing/failover, cancelamento, leases e idempotência; S4 comunicação tipada entre agentes; S5 capacity/cost/HUD e React; S6 coordenação opcional entre processos. Ver Nexus #235 e Calango #128.
+
+As duas seções acima registram o recorte inicial, não o inventário atual completo. As implementações posteriores estão descritas nas seções seguintes; sua existência não dispensa os gates de consumidor, provider real ou paridade.
 
 Troca de contas exige autorização explícita, termos do provider, isolamento, identidade verificada e ausência de side effects ambíguos. Não retomar sessão entre contas sem capacidade demonstrada. SDK não deve depender dos produtos. Delegação não concede privilégios, não inicia agentes diretamente e não replica MissionRunner. HUD consome read models, nunca faz probe. Bibliotecas isoladas não impõem limites globais entre processos.
 
@@ -32,7 +34,7 @@ SelectFallback exige QuotaScope derivado da observação original, e não copiad
 
 ## Contratos de adapters e gate de execução
 
-O pacote providers define portas neutras de descoberta, autenticação, quota, execução tipada e continuidade. Ainda não há implementação de subprocesso ou autenticação real nesses contratos. O parser Codex aceita somente o resultado de account/rateLimits/read, após o host comprovar home isolado e identidade externa; falta integrar transporte oficial e locks. Não confundir fixtures com homologação real.
+O pacote providers define portas neutras de descoberta, autenticação, quota, execução tipada e continuidade. No contrato inicial ainda não havia implementação de subprocesso; os runtimes concretos posteriores estão descritos abaixo. O parser Codex aceita o resultado de account/rateLimits/read após o host comprovar home isolado e identidade externa; transporte oficial, locks e lifecycle permanecem vinculados aos ports e à autorização do host. Não confundir fixtures ou disponibilidade de um runtime com homologação real de autenticação por provider.
 
 ## Recorte de implementação S2–S6
 
@@ -75,3 +77,11 @@ The dedicated Codex quota adapter now centralizes identity generation, local aut
 The stacked lifecycle slice adds ProfileService with owner-scoped Create/Get/List, revision-checked rename and enable/disable, explicit login/logout and independent refresh. Host ProfileStore implements durable CAS/uniqueness; WithExclusive must coordinate auth, profile edits and dispatch across physical aliases, retain ambiguous fences and hold the boundary until completion. The service writes UNVERIFIED before external auth effects or refresh. Successful CLI login alone is never authentication evidence. Stored status is advisory: host must verify identity, enabled state and authorization again for dispatch. No credential is stored, imported or deleted by the SDK.
 
 Registry.Catalog returns only explicitly registered, policy-allowed adapters; declared login, quota and resume capabilities are intersected with implemented ports. RunVerified uses explicit authorization and host admission, checks full account identity, and requires a persisted matching session binding plus provider verification for resume. It has no automatic retries, model switching or cross-account continuation. The new controlled React ProviderManager emits host-authorized action intents only (no network/credentials); hosts render dialogs, enforce permissions and handle CAS revision strings, errors, confirmation and persistence. It is not integrated into either product yet. The existing #12 and its consumer PRs remain unchanged; integration follows independent review and exact-pin CI. Additional adapters, installation/update execution, real login/revocation, process-tree containment and cross-process authority remain open.
+
+## Cache de versão de CLI
+
+`runtime/versionprobe.Cache` coalesce consultas autorizadas de versão, vinculadas ao caminho/metadados do binário, argumentos, ambiente e diretório. Não é fonte de autenticação ou admissão. O host deve invalidar o cache ao atualizar a instalação; os metadados do arquivo não são uma promessa de detecção de toda substituição possível.
+
+O limite de 256 runners ativos inclui gerações invalidadas. `Invalidate` limpa resultados e o índice de coalescing, mas não libera capacidade de processos ainda em execução. Cada runner libera seu slot somente ao retornar. Cancelar um waiter não cancela a consulta compartilhada nem libera seu slot; callers posteriores à invalidação não aderem ao flight antigo. A publicação de resultados antigos continua impedida pela geração e identidade do flight.
+
+O runner recebe contexto com prazo de 5 segundos e deve respeitar cancelamento. O cache não abandona trabalho externo para declarar capacidade livre. Resultados utilizáveis têm TTL de 60 segundos e falhas sanitizadas de 10 segundos; a expiração ocorre na igualdade do prazo. Os testes de invalidação exercitam saturação, cancelamento de waiters, recuperação de capacidade e conclusão de geração antiga após a nova.

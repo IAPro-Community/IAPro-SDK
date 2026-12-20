@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — bounded version discovery across invalidation
+
+- Keep the active CLI version-probe limit across cache invalidation and cancelled waiters. Invalidated runners retain their slot until they actually return; the new generation cannot start additional subprocesses beyond the bound.
+- Add concurrent invalidation regressions for active/cancelled waiters, capacity recovery and stale-generation completion without changing the public cache API.
+
 ## Unreleased — shared capacity pacing, measured-percent predicate and multi-home PATH
 
 - Add `capacity.DetermineCollectionInterval`: degraded states poll faster, failures back off, low-power hosts poll rarely and a probe floor is always honored. The host keeps the polling loop.
