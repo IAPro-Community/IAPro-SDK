@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -136,12 +137,24 @@ func waitNonTurnReady(t *testing.T, dir string) nonTurnReady {
 	return nonTurnReady{}
 }
 
+func nonTurnConnectionRefused(err error) bool {
+	if runtime.GOOS == "windows" {
+		// syscall.ECONNREFUSED is an invented application errno on Windows,
+		// not Winsock's WSAECONNREFUSED (10061). net returns the native value.
+		const winsockConnectionRefused = syscall.Errno(10061)
+		return errors.Is(err, winsockConnectionRefused)
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
+}
+
 func requireNonTurnGone(t *testing.T, ready nonTurnReady) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
+	var lastDialError error
 	for time.Now().Before(deadline) {
 		connection, err := net.DialTimeout("tcp", strings.TrimPrefix(ready.URL, "http://"), 200*time.Millisecond)
-		if errors.Is(err, syscall.ECONNREFUSED) {
+		lastDialError = err
+		if nonTurnConnectionRefused(err) {
 			return
 		}
 		if connection != nil {
@@ -149,7 +162,7 @@ func requireNonTurnGone(t *testing.T, ready nonTurnReady) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("owned descendant %d still serves after cancellation/Close", ready.PID)
+	t.Fatalf("descendant %d listener did not reach connection-refused state after cancellation/Close; last dial: %v", ready.PID, lastDialError)
 }
 
 func TestNonTurnLoginCancellationReapsDescendant(t *testing.T) {

@@ -5,7 +5,7 @@
 - Add `process.Start`/`Command.Wait` so ordinary authorized commands and stdio transports share the turn runner's setup/start/arm/wait/release mechanics without inventing model events or decoders.
 - Add Codex `CheckLoginStatusWithOptions`, `StartStdioRPCWithOptions` and `DedicatedQuotaConfig.ProcessOptions`; existing entry points retain zero-option behavior. Login status and the quota app-server can both request descendant cleanup.
 - Fail before execution when a requested Windows job cannot be created/assigned or the platform cannot supply process-group cleanup. Preserve the distinction between no dispatch and an actual failed process.
-- Add real subprocess regressions for cancelled login, concurrent RPC Close, pending RPC cancellation, default status classification and dispatch failures; do not change host credential, environment, permission or quota policy.
+- Add real subprocess regressions for cancelled login, concurrent RPC Close, pending RPC cancellation, default status classification and dispatch failures. Portable liveness checks distinguish native Winsock refusal from Go's synthetic POSIX errno on Windows; host credential, environment, permission and quota policy remain unchanged.
 
 ## Unreleased — bounded version discovery across invalidation
 
