@@ -13,6 +13,10 @@ import (
 
 const maxOutput = 8 << 20
 
+// Checkout mutations can populate or remove an entire working tree. Use the
+// same bounded budget as sync, while retaining the caller's earlier deadline.
+const checkoutMutationTimeout = 60 * time.Second
+
 var ErrUnavailable = errors.New("git operation unavailable")
 
 // CommandFactory must construct a context-bound Git command, never a shell.
@@ -57,6 +61,19 @@ func (c Client) read(ctx context.Context, dir string, args ...string) ([]byte, e
 		return nil, errors.Join(ErrUnavailable, ctx.Err())
 	}
 	return out, nil
+}
+
+// checkoutMutation is reserved for authorized operations that update the
+// working tree. Preserve context errors without exposing Git stderr.
+func (c Client) checkoutMutation(ctx context.Context, dir string, args ...string) error {
+	_, err := c.runBounded(ctx, dir, checkoutMutationTimeout, args...)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return errors.Join(ErrUnavailable, err)
+		}
+		return ErrUnavailable
+	}
+	return nil
 }
 
 // run preserves the exit status for commands whose documented nonzero result
