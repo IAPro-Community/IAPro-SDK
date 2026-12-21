@@ -19,6 +19,7 @@ type Result struct {
 	Error      string
 }
 
+// Runner executes an authorized version probe and must honor context cancellation.
 type Runner func(context.Context, string, []string, []string, string) (string, error)
 
 type key struct {
@@ -43,6 +44,7 @@ type Cache struct {
 	entries    map[key]entry
 	flights    map[key]*flight
 	generation uint64
+	active     int // Includes runners from invalidated generations until they return.
 	run        Runner
 	now        func() time.Time
 }
@@ -108,12 +110,13 @@ func (c *Cache) Detect(ctx context.Context, binary string, args, env []string, d
 			delete(c.entries, k)
 		}
 	}
-	if len(c.flights) >= maxEntries {
+	if c.active >= maxEntries {
 		c.mu.Unlock()
 		return Result{Installed: true, BinaryPath: binary, Version: "unknown", Error: "version probe capacity reached"}
 	}
 	f := &flight{done: make(chan struct{})}
 	c.flights[k] = f
+	c.active++
 	generation := c.generation
 	c.mu.Unlock()
 	go func() {
@@ -129,6 +132,7 @@ func (c *Cache) Detect(ctx context.Context, binary string, args, env []string, d
 			ttl = 10 * time.Second
 		}
 		c.mu.Lock()
+		c.active--
 		if c.generation == generation && c.flights[k] == f {
 			delete(c.flights, k)
 			if len(c.entries) < maxEntries {

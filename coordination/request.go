@@ -149,15 +149,17 @@ func ValidateCoordinationRequest(req CoordinationRequest) error {
 	return nil
 }
 
+// SemanticallyEqual compares the same canonical payload used by RequestID.
+// Raw payload limits are enforced separately before admission.
 func SemanticallyEqual(left, right CoordinationRequest) bool {
 	return left.RunID == right.RunID &&
 		left.SourcePackageID == right.SourcePackageID &&
 		left.SourceAgentID == right.SourceAgentID &&
 		left.Operation == right.Operation &&
-		left.Subject == right.Subject &&
-		left.Objective == right.Objective &&
-		left.PreferredRole == right.PreferredRole &&
-		left.PreferredProvider == right.PreferredProvider &&
+		strings.TrimSpace(left.Subject) == strings.TrimSpace(right.Subject) &&
+		strings.TrimSpace(left.Objective) == strings.TrimSpace(right.Objective) &&
+		strings.TrimSpace(left.PreferredRole) == strings.TrimSpace(right.PreferredRole) &&
+		strings.TrimSpace(left.PreferredProvider) == strings.TrimSpace(right.PreferredProvider) &&
 		slices.Equal(left.RequiredCapabilities, right.RequiredCapabilities) &&
 		slices.Equal(left.ArtifactRefs, right.ArtifactRefs)
 }
