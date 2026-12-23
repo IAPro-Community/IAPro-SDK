@@ -4,13 +4,13 @@ import {createElement as h} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {RemoteMobileLauncher} from "./remote-mobile.js";
 import {mobileLocale,mobileLocales} from "./remote-mobile-locales.js";
-test("mobile launcher reuses machine picker without initiating effects on SSR",()=>{
+test("mobile launcher explains the first run without initiating effects on SSR",()=>{
   let calls=0;
   const controller={getSnapshot(){calls++;throw Error("SSR must be neutral");},subscribe(){calls++;return()=>{};},resume(){calls++;},pair(){calls++;}};
   const html=renderToStaticMarkup(h(RemoteMobileLauncher,{controller,productName:"Fixture Connect"}));
   assert.match(html,/Fixture Connect/);
-  assert.match(html,/Authorized machines/);
-  assert.match(html,/No authorized machines/);
+  assert.match(html,/Connect your computer/);
+  assert.doesNotMatch(html,/Your computers/);
   assert.doesNotMatch(html,/Connected/);
   assert.equal(calls,0);
 });
