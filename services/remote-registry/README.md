@@ -134,3 +134,12 @@ CI for a541203: remote-registry workflow [46965337105](https://github.com/IAPro-
 The launcher-composition job now runs an isolated real Chromium test using a disposable browser profile, loopback HTTPS with an ephemeral certificate and a synthetic offline registry; no production tunnel, account or Cloudflare access. It exercises the native IndexedDB harness, nonextractable key and credential persistence, sequence-floor enforcement, rendered machine picker, URL-fragment cleanup, explicit offline discovery, and WASM loading under the packaged CSP. The harness uses the runner-installed Chromium and Node's CDP WebSocket, with no additional runtime dependency. Browser installation and actual host-channel E2E are separate gates. These new tests are committed, not yet confirmed by execution.
 
 BrowserPeerClient now accepts a lazy runtime loader: after signed endpoint validation, load WASM BEFORE opening a socket, avoiding selector timeout during download. Offline/unknown/revoked/rate-limited discovery does not need WASM; an offline path therefore avoids the approximately 8 MB uncompressed binary entirely. Explicit pairing still needs the runtime, and a canceled operation cannot open the socket after the load settles. Added regression test for offline discovery. New head requires fresh CI and review; the previous green composition does not certify it. No changes to Nexus, Calango or Cloudflare. A concrete reviewed WebSocket upgrade adapter remains outstanding under the Go stdlib-only contribution rule; do not hand-roll RFC 6455 framing or claim real remote E2E from the offline fixture.
+
+### Production upload
+
+`wrangler.toml` describes the live Worker `nexus-connect`; `wrangler.example.toml` remains the template for other accounts. From `services/remote-registry`, on a reviewed commit of `main`, with Go and Node installed:
+
+1. `npx wrangler@4 versions upload` builds the launcher from source and uploads it with the Worker, without changing traffic.
+2. `npx wrangler@4 versions deploy <VERSION_ID>@100% --yes` makes that version live.
+
+Prefer these two commands over `wrangler deploy`: the route already exists, and `deploy` also tries to rewrite it, which fails with a login that has no access to the routes endpoint. `npx wrangler@4 rollback` returns to the previous version.

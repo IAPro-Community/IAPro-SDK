@@ -20,3 +20,7 @@ node_modules/
 
 # Wrangler local state (services/remote-registry)
 .wrangler/
+
+# Generated launcher builds
+services/remote-registry/launcher-dist/
+ui/react/dist/
