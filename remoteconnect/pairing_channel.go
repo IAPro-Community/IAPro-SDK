@@ -143,6 +143,7 @@ func (g *SessionGate) AcceptPairing(ctx context.Context, stream net.Conn, offerI
 		return DeviceGrant{}, ErrPairing
 	}
 	g.mu.Unlock()
+	g.notifyChanged()
 	if conn.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
 		return grant, ErrPairing
 	}

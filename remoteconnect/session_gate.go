@@ -48,6 +48,16 @@ type SessionGate struct {
 	sessions map[*RemoteSession]struct{}
 	offers   map[string]pairingOfferState
 	closed   bool
+	// changed wakes the discovery reconciler after a local grant change, so a
+	// freshly approved device does not wait for the periodic cycle.
+	changed chan struct{}
+}
+
+func (g *SessionGate) notifyChanged() {
+	select {
+	case g.changed <- struct{}{}:
+	default:
+	}
 }
 
 func NewSessionGate(identity *HostIdentity, store SessionGrantStore, audience string, endpoint Endpoint) (*SessionGate, error) {
@@ -60,7 +70,8 @@ func NewSessionGate(identity *HostIdentity, store SessionGrantStore, audience st
 		return nil, ErrRemoteAdmission
 	}
 	return &SessionGate{identity: identity, hostKey: key, store: store, audience: audience,
-		endpoint: endpoint, pending: make(map[*pendingChannel]struct{}), sessions: make(map[*RemoteSession]struct{}), offers: make(map[string]pairingOfferState)}, nil
+		endpoint: endpoint, pending: make(map[*pendingChannel]struct{}), sessions: make(map[*RemoteSession]struct{}), offers: make(map[string]pairingOfferState),
+		changed: make(chan struct{}, 1)}, nil
 }
 
 // RefreshEndpoint advances discovery within the SAME live tunnel generation.
@@ -264,6 +275,7 @@ func (g *SessionGate) Revoke(ctx context.Context, deviceID string) (DeviceGrant,
 		g.closeLocked()
 		return DeviceGrant{}, ErrRemoteAdmission
 	}
+	g.notifyChanged()
 	return grant, nil
 }
 

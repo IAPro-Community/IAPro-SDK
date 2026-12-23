@@ -15,7 +15,7 @@ for(const output of Object.values(result.metafile.outputs))for(const item of out
 }
 if(result.outputFiles.length!==1)throw Error("unexpected launcher output");
 const licenses=[];
-for(const name of ["react","react-dom","scheduler"]){
+for(const name of ["react","react-dom","scheduler","jsqr"]){
   const license=await readFile(join(here,"node_modules",name,"LICENSE"),"utf8");
   licenses.push(name+"\n"+license);
 }

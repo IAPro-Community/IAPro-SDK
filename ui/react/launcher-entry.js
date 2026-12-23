@@ -3,6 +3,17 @@
 import {createElement as h} from "react";
 import {createRoot} from "react-dom/client";
 import {RemoteMobileLauncher} from "./remote-mobile.js";
+import {mobileLocale} from "./remote-mobile-locales.js";
+
+// Machine names only label this device's own list. Storage may be blocked;
+// the list then falls back to the machine identifier.
+const nameKey=id=>"iapro-connect-machine-name:"+id;
+const guarded=work=>{try{return work();}catch{return "";}};
+const names=Object.freeze({
+  get:id=>guarded(()=>localStorage.getItem(nameKey(id))??""),
+  set:(id,name)=>guarded(()=>localStorage.setItem(nameKey(id),name)),
+  remove:id=>guarded(()=>localStorage.removeItem(nameKey(id))),
+});
 
 export async function mount({config,fragment,loadRuntime}) {
   const {openRemoteIdentityStore}=await import("/assets/identity-store.mjs");
@@ -10,9 +21,14 @@ export async function mount({config,fragment,loadRuntime}) {
   const store=await openRemoteIdentityStore(config.origin);
   let controller;
   try {
-    controller=await createMobileLauncher({origin:config.origin,fragment,store,loadRuntime});
+    controller=await createMobileLauncher({origin:config.origin,fragment,store,loadRuntime,names,
+      onOpen:url=>location.assign(url)});
+    const locale=mobileLocale(navigator.languages);
+    document.documentElement.lang=locale.lang;
+    const standalone=matchMedia("(display-mode: standalone)").matches || navigator.standalone===true;
     const root=createRoot(document.getElementById("root"));
-    root.render(h(RemoteMobileLauncher,{controller,productName:config.productName}));
+    root.render(h(RemoteMobileLauncher,{controller,productName:config.productName,
+      labels:locale.labels,copy:locale.copy,standalone}));
     // Poll only local state to observe channel closure, not the registry.
     const timer=setInterval(()=>controller.checkConnection(),2000);
     addEventListener("pagehide",()=>{clearInterval(timer);controller.dispose();root.unmount();},{once:true});

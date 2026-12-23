@@ -165,3 +165,33 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     db.close();
   }
 });
+
+test("launcher assets are served with enforced headers and never shadow the registry",async()=>{
+  const asked=[];
+  const env={APP_ORIGIN:"https://connect.nexus.iapro.club",LIMITER:{limit:async()=>({success:true})},
+    ASSETS:{fetch:async request=>{
+      const {pathname}=new URL(request.url);
+      asked.push(pathname);
+      return pathname==="/assets/missing.js"?new Response("<html>",{status:404})
+        :new Response("body",{headers:{ETag:"x","Content-Security-Policy":"weak"}});
+    }}};
+  const get=(path,init)=>worker.fetch(new Request(env.APP_ORIGIN+path,init),env);
+  const page=await get("/");
+  assert.equal(page.status,200);
+  assert.match(page.headers.get("Content-Security-Policy"),/default-src 'none'/);
+  assert.equal(page.headers.get("X-Frame-Options"),"DENY");
+  assert.match(page.headers.get("Permissions-Policy"),/camera=\(self\)/);
+  assert.equal((await get("/assets/remote-connect.wasm")).headers.get("Content-Type"),"application/wasm");
+  assert.equal((await get("/assets/missing.js")).status,404);
+  const tracked=await get("/?utm_source=mail");
+  assert.equal(tracked.status,302);
+  assert.equal(tracked.headers.get("Location"),env.APP_ORIGIN+"/");
+  const before=asked.length;
+  for(const path of ["/build-inventory.json","/_headers","/assets/","/assets/../src","/assets/a/b.js","/health"])
+    assert.equal((await get(path)).status,404,path);
+  assert.equal((await get("/v1/presence/"+"A".repeat(43))).status,429);
+  assert.equal((await get("/",{method:"POST"})).status,404);
+  assert.equal(asked.length,before);
+  // A registry-only deployment keeps working without the launcher.
+  assert.equal((await worker.fetch(new Request(env.APP_ORIGIN+"/"),{...env,ASSETS:undefined})).status,404);
+});

@@ -5,6 +5,9 @@ import {resolve, dirname, join, basename} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
+import {existsSync} from "node:fs";
+import {launcherIcon} from "./icon.mjs";
+import {launcherHeaders} from "../src/index.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
@@ -26,25 +29,31 @@ if (!bundle.length || bundle.length > 4*1024*1024 || !basename(bundleArg).endsWi
 
 const wasm = join(assets,"remote-connect.wasm");
 const goroot = execFileSync("go",["env","GOROOT"],{cwd:root,encoding:"utf8"}).trim();
-execFileSync("go",["build","-trimpath","-ldflags=-s -w","-o",wasm,"./remoteconnect/cmd/remoteconnect-wasm"],
+execFileSync("go",["build","-buildvcs=false","-trimpath","-ldflags=-s -w","-o",wasm,"./remoteconnect/cmd/remoteconnect-wasm"],
   {cwd:root,env:{...process.env,GOOS:"js",GOARCH:"wasm",CGO_ENABLED:"0"},stdio:"inherit"});
-await cp(join(goroot,"misc/wasm/wasm_exec.js"),join(assets,"wasm_exec.js"));
+// Go 1.24 moved the runtime glue from misc/wasm to lib/wasm.
+const glue = ["lib/wasm/wasm_exec.js","misc/wasm/wasm_exec.js"].map(path=>join(goroot,path)).find(existsSync);
+if (!glue) throw Error("Go WebAssembly runtime not found");
+await cp(glue,join(assets,"wasm_exec.js"));
 await writeFile(join(assets,"launcher.js"),bundle);
 for(const file of await readdir(join(here,"../client"))) {
   if (/^[a-z0-9-]+\.mjs$/.test(file)) await cp(join(here,"../client",file),join(assets,file));
 }
 const title = config.productName;
-await writeFile(join(out,"index.html"),'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="'+config.themeColor+'"><title>'+title+'</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/launcher.css"></head><body><div id="root"></div><noscript>JavaScript is required for Remote Connect.</noscript><script type="module" src="/assets/bootstrap.mjs"></script></body></html>\n');
+await writeFile(join(out,"index.html"),'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="'+config.themeColor+'"><title>'+title+'</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/assets/icon-180.png"><meta name="apple-mobile-web-app-title" content="'+title+'"><link rel="stylesheet" href="/assets/launcher.css"></head><body><div id="root"></div><noscript>JavaScript is required for Remote Connect.</noscript><script type="module" src="/assets/bootstrap.mjs"></script></body></html>\n');
 await cp(join(here,"bootstrap.mjs"),join(assets,"bootstrap.mjs"));
 await writeFile(join(assets,"config.mjs"),"export default Object.freeze("+JSON.stringify(config)+");\n");
 await writeFile(join(assets,"icon.svg"),'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="'+config.themeColor+'"/><g stroke="#fff" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="92" y="122" width="240" height="168" rx="20"/><path d="M150 342h126M212 290v52"/><rect x="290" y="235" width="130" height="192" rx="18"/><path d="M338 394h34"/></g></svg>\n');
-await writeFile(join(out,"manifest.webmanifest"),JSON.stringify({id:"/",name:title,short_name:title.slice(0,24),start_url:"/",scope:"/",display:"standalone",theme_color:config.themeColor,background_color:"#ffffff",icons:[{src:"/assets/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]},null,2)+"\n");
+await writeFile(join(out,"manifest.webmanifest"),JSON.stringify({id:"/",name:title,short_name:title.slice(0,24),start_url:"/",scope:"/",display:"standalone",theme_color:config.themeColor,background_color:"#ffffff",icons:[{src:"/assets/icon-192.png",sizes:"192x192",type:"image/png",purpose:"any"},{src:"/assets/icon-512.png",sizes:"512x512",type:"image/png",purpose:"any"},{src:"/assets/icon-maskable-512.png",sizes:"512x512",type:"image/png",purpose:"maskable"},{src:"/assets/icon.svg",sizes:"any",type:"image/svg+xml",purpose:"any"}]},null,2)+"\n");
+for (const [name,size,maskable] of [["icon-180",180,true],["icon-192",192,false],["icon-512",512,false],["icon-maskable-512",512,true]]) {
+  await writeFile(join(assets,name+".png"),launcherIcon(size,config.themeColor,maskable));
+}
 await cp(join(here,"launcher.css"),join(assets,"launcher.css"));
 // No service worker: never cache discovery responses, keys, sessions, offers
 // or product data. Installation support is browser-dependent and needs testing.
-// Static headers are a deployment contract, not a guarantee of Worker behavior.
-const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'none'";
-await writeFile(join(out,"_headers"),"/*\n  Content-Security-Policy: "+csp+"\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Cache-Control: no-store\n\n/assets/remote-connect.wasm\n  Content-Type: application/wasm\n");
+// The Worker enforces the same headers; the file documents the contract for
+// other static hosts.
+await writeFile(join(out,"_headers"),"/*\n"+Object.entries(launcherHeaders).map(([name,value])=>"  "+name+": "+value+"\n").join("")+"\n/assets/remote-connect.wasm\n  Content-Type: application/wasm\n");
 const files = ["index.html","manifest.webmanifest","_headers",...(await readdir(assets)).sort().map(x=>"assets/"+x)];
 const inventory = {};
 for(const file of files) {

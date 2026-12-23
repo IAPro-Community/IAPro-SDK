@@ -4,6 +4,13 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 preview_urls = false
 
+# Output of launcher/package-launcher.mjs. The Worker runs first so it can
+# enforce the launcher headers and keep /v1/* on the registry.
+[assets]
+directory = "./launcher-dist"
+binding = "ASSETS"
+run_worker_first = true
+
 [vars]
 APP_ORIGIN = "https://connect.nexus.iapro.club"
 

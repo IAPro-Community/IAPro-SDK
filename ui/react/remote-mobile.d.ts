@@ -14,9 +14,11 @@ export interface MobileLauncherController {
   select(id:string):void;
   pair():Promise<void>;
   resume():Promise<void>;
+  readLink(text:string):Promise<boolean>;
+  forget(id:string):Promise<void>;
   refresh():Promise<void>;
   checkConnection():void;
   cancel():void;
   dispose():void;
 }
-export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;labels?:RemoteLabels;copy?:Record<string,string>}):ReactElement;
+export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;labels?:RemoteLabels;copy?:Record<string,string>;standalone?:boolean}):ReactElement;

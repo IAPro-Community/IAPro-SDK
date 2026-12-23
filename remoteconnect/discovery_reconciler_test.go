@@ -113,3 +113,41 @@ func TestDiscoveryReconcilerSingleFlightAndCancellation(t *testing.T) {
 		t.Fatal("worker did not stop")
 	}
 }
+
+// A device approved while the worker sleeps must become discoverable at once,
+// not at the next periodic cycle.
+func TestDiscoveryReconcilerWakesOnGrantChange(t *testing.T) {
+	f := newGateFixture(t)
+	grant := f.store.grant
+	store := &reconcileFixture{}
+	f.gate.store = store
+	allowed := make(chan string, 1)
+	registry := discoveryRegistryFunc(func(_ context.Context, g RegistryGrant, _ ed25519.PublicKey, _ string) error {
+		allowed <- g.Action
+		return nil
+	})
+	r, err := NewDiscoveryReconciler(f.gate, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	store.grant = grant
+	f.gate.notifyChanged()
+	f.gate.notifyChanged()
+	go func() { done <- r.Run(ctx) }()
+	select {
+	case action := <-allowed:
+		if action != GrantAllow {
+			t.Fatalf("unexpected action %s", action)
+		}
+	case <-ctx.Done():
+		t.Fatal("approved device was not synchronized")
+	}
+	cancel()
+	<-done
+}
