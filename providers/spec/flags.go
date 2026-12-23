@@ -109,8 +109,9 @@ func Normalize(provider string, args []string, userAliases map[string]map[string
 }
 
 // NormalizePreservingRepeatedArgs maps aliases while retaining repeated
-// provider-native arguments such as --add-dir. Alias expansions remain
-// deduplicated against each other and already-emitted native equivalents.
+// provider-native arguments such as --add-dir. Identical alias expansions
+// are deduplicated as whole argument vectors; only single-token built-in
+// expansions also deduplicate an equivalent native token.
 func NormalizePreservingRepeatedArgs(provider string, args []string, userAliases map[string]map[string][]string) []string {
 	return normalize(provider, args, userAliases, true)
 }
@@ -124,9 +125,34 @@ func normalize(provider string, args []string, userAliases map[string]map[string
 	var result []string
 	seenEmitted := make(map[string]bool)
 	aliasEmitted := make(map[string]bool)
+	seenAliasVectors := make(map[string]bool)
+	emitPreservedAlias := func(expansion []string, builtin bool) {
+		// An argv token cannot contain NUL. Keep multi-token expansions atomic:
+		// dropping a repeated flag or value independently changes argv meaning.
+		key := strings.Join(expansion, "\x00")
+		if seenAliasVectors[key] {
+			return
+		}
+		seenAliasVectors[key] = true
+		if builtin && len(expansion) == 1 {
+			arg := expansion[0]
+			if seenEmitted[arg] {
+				return
+			}
+			seenEmitted[arg] = true
+			aliasEmitted[arg] = true
+		}
+		result = append(result, expansion...)
+	}
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		// The new opt-in path preserves everything after the CLI's
+		// end-of-options marker as literal positional input.
+		if preserveRepeatedArgs && arg == "--" {
+			result = append(result, args[i:]...)
+			break
+		}
 		flagName := arg
 		flagVal := ""
 		hasInlineVal := false
@@ -141,13 +167,16 @@ func normalize(provider string, args []string, userAliases map[string]map[string
 		if userAliases != nil {
 			if provMap, ok := userAliases[flagName]; ok {
 				if flags, hasProv := provMap[provider]; hasProv && len(flags) > 0 {
+					if preserveRepeatedArgs {
+						emitPreservedAlias(flags, false)
+						continue
+					}
 					for _, f := range flags {
 						if seenEmitted[f] {
 							continue
 						}
 						result = append(result, f)
 						seenEmitted[f] = true
-						aliasEmitted[f] = true
 					}
 					continue
 				}
@@ -175,6 +204,10 @@ func normalize(provider string, args []string, userAliases map[string]map[string
 					expanded = append(expanded, resolved)
 				}
 
+				if preserveRepeatedArgs {
+					emitPreservedAlias(expanded, true)
+					continue
+				}
 				for _, exp := range expanded {
 					if seenEmitted[exp] {
 						continue
@@ -184,7 +217,6 @@ func normalize(provider string, args []string, userAliases map[string]map[string
 						continue
 					}
 					seenEmitted[exp] = true
-					aliasEmitted[exp] = true
 				}
 				continue
 			}

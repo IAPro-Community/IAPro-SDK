@@ -143,8 +143,39 @@ function reply(status, body) {
   });
 }
 
+// The launcher is static, public and credential-free. Its security headers are
+// enforced here instead of trusting the asset host configuration.
+const launcherPath = /^\/(?:manifest\.webmanifest|assets\/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.(?:js|mjs|css|svg|png|wasm))?$/;
+export const launcherHeaders = Object.freeze({
+  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'none'",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  // Revalidate on every visit: a stale launcher must never outlive a fix.
+  "Cache-Control": "no-cache",
+});
+
+async function launcherAsset(request, env, url) {
+  const asset = await env.ASSETS.fetch(new Request(url.origin + url.pathname, {
+    method: request.method, headers: request.headers,
+  }));
+  if (asset.status !== 200 && asset.status !== 304) return reply(404, {error: "not_found"});
+  const headers = new Headers(asset.headers);
+  for (const [name, value] of Object.entries(launcherHeaders)) headers.set(name, value);
+  if (url.pathname.endsWith(".wasm")) headers.set("Content-Type", "application/wasm");
+  if (url.pathname.endsWith(".webmanifest")) headers.set("Content-Type", "application/manifest+json");
+  return new Response(asset.body, {status: asset.status, headers});
+}
+
 async function handle(request, env) {
   const url = new URL(request.url);
+  // Links opened from other apps may gain tracking parameters. The launcher
+  // never reads the query, so drop it instead of refusing the page.
+  if ((request.method === "GET" || request.method === "HEAD") && env.ASSETS && launcherPath.test(url.pathname)) {
+    return url.search ? Response.redirect(url.origin + url.pathname, 302) : launcherAsset(request, env, url);
+  }
   if (url.search || url.hash) return reply(400, {error: "invalid_request"});
   const origin = request.headers.get("Origin");
   if (origin && origin !== env.APP_ORIGIN) return reply(403, {error: "forbidden"});
@@ -152,7 +183,7 @@ async function handle(request, env) {
   const withdraw = request.method === "POST" && url.pathname === "/v1/withdraw";
   const grant = request.method === "POST" && url.pathname === "/v1/grants";
   const enrollment = request.method === "GET" && /^\/v1\/enrollment\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
-  const match = request.method === "GET" && /^\/v1\/endpoint\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
+  const match = request.method === "GET" && /^\/v1\/(endpoint|presence)\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
   if (!publish && !withdraw && !grant && !match && !enrollment) return reply(404, {error: "not_found"});
 
   // Required binding, fail closed. Cloudflare's rate limiting is approximate;
@@ -188,14 +219,28 @@ async function handle(request, env) {
     return result.meta.changes === 1 ? reply(204, null) : reply(409, {error: "stale_or_revoked"});
   }
 
-  if (!decode(match[1], 32)) return reply(404, {error: "not_found"});
-  // Lookup and grant validation in one statement; use the primary database.
+  const presence = match[1] === "presence";
+  const hostID = match[2];
+  const notFound = () => reply(404, {error: "not_found"});
+  if (!decode(hostID, 32)) return notFound();
+  // Keep the legacy endpoint contract. Only an authenticated reader with an
+  // enabled grant can distinguish no current presence from unknown/revoked.
+  // The join is the authorization boundary for both responses.
   const row = await env.DB.prepare(
-    "SELECT h.endpoint_json, h.public_key FROM hosts h JOIN device_grants g ON g.host_id = h.host_id WHERE h.host_id = ? AND g.reader_hash = ? AND h.enabled = 1 AND g.enabled = 1 AND h.expires_at > ?"
-  ).bind(match[1], hash, now).first();
-  if (!row?.endpoint_json) return reply(404, {error: "not_found"});
+    "SELECT h.endpoint_json, h.public_key, h.sequence, h.expires_at FROM hosts h JOIN device_grants g ON g.host_id = h.host_id WHERE h.host_id = ? AND g.reader_hash = ? AND h.enabled = 1 AND g.enabled = 1"
+  ).bind(hostID, hash).first();
+  if (!row) return notFound();
+  const offline = () => presence ? reply(204, null) : notFound();
+  const invalid = () => presence ? reply(503, {error: "unavailable"}) : notFound();
+  const key = decode(row.public_key, 32);
+  if (!key || await digest(key) !== hostID || !Number.isSafeInteger(row.sequence) ||
+      row.sequence < 0 || !Number.isSafeInteger(row.expires_at) || row.expires_at < 0) return invalid();
+  if (row.endpoint_json === null) return row.expires_at === 0 ? offline() : invalid();
+  if (typeof row.endpoint_json !== "string" || row.sequence === 0 || row.expires_at === 0) return invalid();
+  if (row.expires_at <= now) return offline();
   const record = JSON.parse(row.endpoint_json);
-  if (record.host_id !== match[1] || !await verifyRecord(record, row.public_key, now)) return reply(404, {error: "not_found"});
+  if (record?.host_id !== hostID || record.sequence !== row.sequence ||
+      record.expires_at !== row.expires_at || !await verifyRecord(record, row.public_key, now)) return invalid();
   return reply(200, record);
 }
 

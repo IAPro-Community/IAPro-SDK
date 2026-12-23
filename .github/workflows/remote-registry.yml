@@ -23,3 +23,62 @@ jobs:
           node-version: '22'
       - run: node --check services/remote-registry/src/index.mjs
       - run: node --test services/remote-registry/test/*.test.mjs
+  browser-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute browser bridge conformance in Node Web Crypto
+        run: GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/misc/wasm/go_js_wasm_exec" ./remoteconnect -run '^TestBrowser' -count=1 -timeout=2m
+      - name: Build and smoke-test actual WASM entrypoint
+        run: |
+          mkdir -p "$RUNNER_TEMP/remote-connect"
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/remote-connect/remote-connect.wasm" ./remoteconnect/cmd/remoteconnect-wasm
+          cp "$(go env GOROOT)/misc/wasm/wasm_exec.js" "$RUNNER_TEMP/remote-connect/wasm_exec.js"
+          wc -c "$RUNNER_TEMP/remote-connect/remote-connect.wasm"
+          node services/remote-registry/test/wasm-entrypoint-smoke.mjs "$RUNNER_TEMP/remote-connect/wasm_exec.js" "$RUNNER_TEMP/remote-connect/remote-connect.wasm"
+  native-remoteconnect:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Run native remoteconnect suite
+        run: go test -race -count=1 -timeout=3m ./remoteconnect/...
+  launcher-composition:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build shared React bundle
+        working-directory: ui/react
+        run: |
+          npm ci --ignore-scripts
+          npm run build:launcher
+      - name: Assemble isolated launcher fixture
+        run: |
+          printf '%s\n' '{"origin":"https://remoteconnect.test","productName":"SDK Fixture Connect","themeColor":"#334155"}' > "$RUNNER_TEMP/launcher-config.json"
+          node services/remote-registry/launcher/package-launcher.mjs services/remote-registry/.chromium-launcher-fixture "$RUNNER_TEMP/launcher-config.json" ui/react/dist/launcher.js
+          node services/remote-registry/test/launcher-package-smoke.mjs services/remote-registry/.chromium-launcher-fixture
+      - name: Native Chromium launcher and storage conformance
+        timeout-minutes: 5
+        run: |
+          google-chrome --version
+          node services/remote-registry/test/chromium-launcher-smoke.mjs

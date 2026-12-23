@@ -71,6 +71,10 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     const two = await record(2, "second");
     const path = "/v1/endpoint/" + host;
     const enrollment = "/v1/enrollment/" + host;
+    const presence = "/v1/presence/" + host;
+    assert.equal((await call("GET", presence, reader)).status, 204);
+    assert.equal((await call("GET", presence, unauthorized)).status, 404);
+    assert.equal((await call("GET", path, reader)).status, 404);
     assert.equal((await call("GET", enrollment, publisher)).status, 204);
     assert.equal((await call("GET", enrollment, reader)).status, 401);
     assert.equal((await call("GET", enrollment, unauthorized)).status, 401);
@@ -82,6 +86,8 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     assert.equal((await call("GET", path, unauthorized)).status, 404);
     assert.equal((await call("GET", path, publisher)).status, 404);
     assert.deepEqual(await (await call("GET", path, reader)).json(), one);
+    assert.deepEqual(await (await call("GET", presence, reader)).json(), one);
+    assert.equal((await call("GET", presence, publisher)).status, 404);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, two)).status, 204);
     assert.deepEqual(await (await call("GET", path, reader)).json(), two);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, one)).status, 409);
@@ -91,6 +97,7 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
 
     db.prepare("UPDATE device_grants SET enabled = 0 WHERE host_id = ?").run(host);
     assert.equal((await call("GET", path, reader)).status, 404);
+    assert.equal((await call("GET", presence, reader)).status, 404);
     db.prepare("UPDATE device_grants SET enabled = 1 WHERE host_id = ?").run(host);
     const delayed = await record(3, "delayed");
     const {url: ignored, signature: endpointSignature, ...offline} = await record(4, "second");
@@ -98,6 +105,11 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     assert.equal((await call("POST", "/v1/withdraw", reader, offline)).status, 401);
     assert.equal((await call("POST", "/v1/withdraw", publisher, {...offline, signature: endpointSignature})).status, 400);
     assert.equal((await call("POST", "/v1/withdraw", publisher, offline)).status, 204);
+    const absent = await call("GET", presence, reader);
+    assert.equal(absent.status, 204);
+    assert.equal(await absent.text(), "");
+    assert.equal(absent.headers.get("Cache-Control"), "no-store");
+    assert.equal((await call("GET", presence, unauthorized)).status, 404);
     assert.equal((await call("GET", path, reader)).status, 404);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, delayed)).status, 409);
     const next = await record(5, "third");
@@ -105,6 +117,16 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     assert.equal((await call("POST", "/v1/withdraw", publisher, offline)).status, 409);
     assert.deepEqual(await (await call("GET", path, reader)).json(), next);
 
+    // Expired presence must not reveal the old URL to an authorized reader.
+    db.prepare("UPDATE hosts SET expires_at = ? WHERE host_id = ?").run(Math.floor(Date.now() / 1000) - 1, host);
+    assert.equal((await call("GET", presence, reader)).status, 204);
+    assert.equal((await call("GET", presence, unauthorized)).status, 404);
+    assert.equal((await call("GET", path, reader)).status, 404);
+    db.prepare("UPDATE hosts SET expires_at = ? WHERE host_id = ?").run(next.expires_at, host);
+    // A live record inconsistent with the database is not valid presence.
+    db.prepare("UPDATE hosts SET sequence = ? WHERE host_id = ?").run(6, host);
+    assert.equal((await call("GET", presence, reader)).status, 503);
+    db.prepare("UPDATE hosts SET sequence = ? WHERE host_id = ?").run(5, host);
     const newReader = crypto.getRandomValues(new Uint8Array(32));
     const newHash = await digest(newReader);
     async function grant(action, readerHash = newHash) {
@@ -125,6 +147,7 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
     assert.equal((await call("POST", "/v1/grants", publisher, revoke)).status, 204);
     assert.equal((await call("POST", "/v1/grants", publisher, allow)).status, 409);
     assert.equal((await call("GET", path, newReader)).status, 404);
+    assert.equal((await call("GET", presence, newReader)).status, 404);
     const delayedReader = crypto.getRandomValues(new Uint8Array(32));
     const delayedHash = await digest(delayedReader);
     const delayedAllow = await grant("allow", delayedHash);
@@ -134,10 +157,41 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
 
     db.prepare("UPDATE hosts SET enabled = 0 WHERE host_id = ?").run(host);
     assert.equal((await call("GET", enrollment, publisher)).status, 401);
+    assert.equal((await call("GET", presence, reader)).status, 404);
     assert.equal((await call("PUT", "/v1/endpoint", publisher, await record(6, "fourth"))).status, 401);
     env.LIMITER = {limit: async () => ({success: false})};
     assert.equal((await call("GET", path, reader)).status, 429);
   } finally {
     db.close();
   }
+});
+
+test("launcher assets are served with enforced headers and never shadow the registry",async()=>{
+  const asked=[];
+  const env={APP_ORIGIN:"https://connect.nexus.iapro.club",LIMITER:{limit:async()=>({success:true})},
+    ASSETS:{fetch:async request=>{
+      const {pathname}=new URL(request.url);
+      asked.push(pathname);
+      return pathname==="/assets/missing.js"?new Response("<html>",{status:404})
+        :new Response("body",{headers:{ETag:"x","Content-Security-Policy":"weak"}});
+    }}};
+  const get=(path,init)=>worker.fetch(new Request(env.APP_ORIGIN+path,init),env);
+  const page=await get("/");
+  assert.equal(page.status,200);
+  assert.match(page.headers.get("Content-Security-Policy"),/default-src 'none'/);
+  assert.equal(page.headers.get("X-Frame-Options"),"DENY");
+  assert.match(page.headers.get("Permissions-Policy"),/camera=\(self\)/);
+  assert.equal((await get("/assets/remote-connect.wasm")).headers.get("Content-Type"),"application/wasm");
+  assert.equal((await get("/assets/missing.js")).status,404);
+  const tracked=await get("/?utm_source=mail");
+  assert.equal(tracked.status,302);
+  assert.equal(tracked.headers.get("Location"),env.APP_ORIGIN+"/");
+  const before=asked.length;
+  for(const path of ["/build-inventory.json","/_headers","/assets/","/assets/../src","/assets/a/b.js","/health"])
+    assert.equal((await get(path)).status,404,path);
+  assert.equal((await get("/v1/presence/"+"A".repeat(43))).status,429);
+  assert.equal((await get("/",{method:"POST"})).status,404);
+  assert.equal(asked.length,before);
+  // A registry-only deployment keeps working without the launcher.
+  assert.equal((await worker.fetch(new Request(env.APP_ORIGIN+"/"),{...env,ASSETS:undefined})).status,404);
 });

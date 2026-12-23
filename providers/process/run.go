@@ -1,5 +1,5 @@
-// Package process runs host-authorized structured CLI turns. The host chooses
-// the verified binary, account environment, flags, permissions and workspace.
+// Package process manages host-authorized CLI subprocess lifecycles and
+// structured turns. The host chooses binary, account environment and policy.
 package process
 
 import (
@@ -46,8 +46,8 @@ func Run(ctx context.Context, launch Launch, prompt string, decoder Decoder) (pr
 	return RunWithOptions(ctx, launch, prompt, decoder, Options{})
 }
 
-// Options are the optional, host-selected process behaviors of one run. The
-// zero value keeps the historical behavior of Run.
+// Options are host-selected behaviors for an authorized subprocess. The zero
+// value preserves the historical behavior of Run and the non-turn helpers.
 type Options struct {
 	// ProcessGroup starts the CLI in its own process group and makes
 	// cancellation kill the whole group: on POSIX through setpgid, on Windows
@@ -55,7 +55,7 @@ type Options struct {
 	// before cleanup is armed: on Windows the CLI starts suspended and is only
 	// resumed after the job assignment, in the goroutine that started it. The
 	// host still owns the policy of when to cancel; this option only makes the
-	// cancellation reach descendants.
+	// cancellation reach descendants. Setup fails closed if unavailable.
 	ProcessGroup bool
 }
 
@@ -73,10 +73,6 @@ func RunWithOptions(ctx context.Context, launch Launch, prompt string, decoder D
 	if err != nil || cmd == nil || cmd.Process != nil {
 		return providers.RunResult{}, errors.Join(ErrNotDispatched, ErrLaunch)
 	}
-	if opts.ProcessGroup {
-		configureProcessGroup(cmd)
-		defer releaseProcessGroup(cmd)
-	}
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.Stdout = &cancelWriter{writer: decoder, cancel: cancel}
 	// stderr is kept off the pipe so a chatty CLI cannot block on a full buffer;
@@ -84,29 +80,14 @@ func RunWithOptions(ctx context.Context, launch Launch, prompt string, decoder D
 	stderr := &boundedTail{limit: maxStderrBytes}
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 2 * time.Second
-	runErr := cmd.Start()
-	if runErr == nil && opts.ProcessGroup {
-		// The arm step runs after Start and in this goroutine on purpose: the
-		// process is published inside Start, so reading it from a watcher
-		// goroutine would be a data race. On Windows the CLI is still
-		// suspended here and cannot have created a child yet.
-		if armErr := armProcessGroup(cmd); armErr != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			// The CLI never ran, so no model was contacted and the host may
-			// retry; the wrapped error explains the failed assignment.
-			return providers.RunResult{}, errors.Join(ErrNotDispatched, armErr)
-		}
-	}
-	if runErr == nil {
-		runErr = cmd.Wait()
-	}
-	if cmd.Process == nil {
-		if ctx.Err() != nil {
+	command, runErr := Start(cmd, opts)
+	if runErr != nil {
+		if errors.Is(runErr, ErrLaunch) && ctx.Err() != nil {
 			return providers.RunResult{}, errors.Join(ErrNotDispatched, ctx.Err())
 		}
-		return providers.RunResult{}, errors.Join(ErrNotDispatched, ErrLaunch)
+		return providers.RunResult{}, runErr
 	}
+	runErr = command.Wait()
 	result, decodeErr := decoder.Finish()
 	if ctx.Err() != nil {
 		return result, ctx.Err()

@@ -344,6 +344,11 @@ func TestNewFileStoreRejectsBroadlyAccessibleDirectory(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Mkdir applies the caller's umask; force the unsafe fixture permissions
+	// so the rejection is exercised even by private-build runners.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := NewFileStore(dir); err == nil {
 		t.Fatal("world/group accessible store directory was accepted")
 	}

@@ -56,6 +56,18 @@ func TestFixtureProcess(t *testing.T) {
 	case "hang":
 		time.Sleep(time.Minute)
 		os.Exit(1)
+	case "login-in":
+		fmt.Println("Logged in using ChatGPT")
+		os.Exit(0)
+	case "login-out":
+		fmt.Fprintln(os.Stderr, "Not logged in")
+		os.Exit(1)
+	case "login-unknown":
+		fmt.Fprintln(os.Stderr, "synthetic-private-status-diagnostic")
+		os.Exit(0)
+	case "login-failed":
+		fmt.Println("Logged in using ChatGPT")
+		os.Exit(1)
 	}
 }
 

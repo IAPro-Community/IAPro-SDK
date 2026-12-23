@@ -1,0 +1,71 @@
+name: Workspace Chat candidate composition
+on:
+  push:
+    branches: [feat/workspace-chat-maestro]
+    paths:
+      - .github/workflows/workspace-chat-candidate.yml
+permissions:
+  contents: read
+jobs:
+  compose:
+    if: github.repository == 'IAPro-Community/IAPro-SDK'
+    name: Combined SDK and Nexus (${{ matrix.os }})
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SDK_RUNTIME_SHA: 9ac07bd56d68c3e62a40a2bf8b381792c09ec669
+      SDK_MAESTRO_SHA: 73560dc621b5b1857273223b00d99676dad89aef
+      NEXUS_SHA: ae77aab19b6cc1de47c71d716027a46a034e5a34
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SDK_RUNTIME_SHA }}
+          path: sdk
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SDK_MAESTRO_SHA }}
+          path: bridge
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: IAPro-Community/nexus
+          ref: ${{ env.NEXUS_SHA }}
+          path: nexus
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Verify sources and compose in the runner only
+        run: |
+          set -euo pipefail
+          test "$(git -C sdk rev-parse HEAD)" = "$SDK_RUNTIME_SHA"
+          test "$(git -C bridge rev-parse HEAD)" = "$SDK_MAESTRO_SHA"
+          test "$(git -C nexus rev-parse HEAD)" = "$NEXUS_SHA"
+          test "$(git -C bridge rev-parse HEAD:maestro/turn.go)" = 86c359ab1106ff2065eb426e33674b205912b063
+          test "$(git -C bridge rev-parse HEAD:maestro/turn_test.go)" = e36e1061f0bdf3b3ce53d6ddd3cf09b23cdc44ed
+          test "$(git -C sdk rev-parse HEAD:quota/view.go)" = 910294f67716fdadfc4b9d03aa81fe87ae319d71
+          test "$(git -C sdk rev-parse HEAD:runtime/discovery.go)" = 21fb97f54b48faab3d9f5e889a474f119817f935
+          test ! -e sdk/maestro
+          mkdir sdk/maestro
+          git -C bridge show HEAD:maestro/turn.go > sdk/maestro/turn.go
+          git -C bridge show HEAD:maestro/turn_test.go > sdk/maestro/turn_test.go
+          go work init ./sdk ./nexus
+      - name: Exercise SDK runtime parity and Maestro contracts
+        working-directory: sdk
+        run: go test -count=1 -timeout=5m ./maestro ./capacity ./classifier ./providers/spec ./quota ./runtime
+      - name: Exercise the exact Nexus consumer and preserve module pins
+        working-directory: nexus
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -count=1 -timeout=8m ./internal/control/handoff ./internal/control/web -run 'Test.*(Maestro|WorkspaceChat)'
+          git diff --exit-code -- go.mod go.sum
