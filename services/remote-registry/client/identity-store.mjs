@@ -151,6 +151,23 @@ export class RemoteIdentityStore {
     return row.host_public_key;
   }
 
+  // Explicit user action only: a rejected, expired or revoked pairing leaves
+  // an identity that can never be admitted again. Removing it here does not
+  // revoke anything on the host.
+  async forget(hostID) {
+    if (typeof hostID !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(hostID)) throw fail();
+    const tx = this.#transaction(true);
+    const done = completion(tx);
+    try {
+      await requestResult(tx.objectStore(STORE).delete(hostID));
+      await done;
+    } catch {
+      try { tx.abort(); } catch { /* already finished */ }
+      await done.catch(() => {});
+      throw fail();
+    }
+  }
+
   // Explicit pairing only. Persist the candidate reader token BEFORE sending
   // its hash to the host. Concurrent tabs cannot replace an existing token.
   // A lost pairing acknowledgement requires explicit reconciliation.

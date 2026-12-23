@@ -114,6 +114,7 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime, loa
       const status = await start(op, endpoint, accepted, selector);
       if (status !== "ADMITTED" || op.abort.signal.aborted || !runtime.active(op.id)) throw Error("admission unavailable");
       op.admitted = true;
+      op.address = endpoint.url;
       return result("ADMITTED");
     } catch {
       return result(op.abort.signal.aborted ? "CANCELED" : "SECURITY_ERROR");
@@ -140,7 +141,22 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime, loa
         (response.status !== "ok" && response.payload !== null)) throw Error("remote operation outcome uncertain");
     return Object.freeze({status:response.status,payload:response.payload});
   }
-  return Object.freeze({pair, resume, request, close() {
+  // Ask the admitted host for a single-use address of its own interface. The
+  // answer may only point at the signed endpoint of this same channel, so a
+  // host can never send the browser somewhere else.
+  async function openSession(name) {
+    const address = current?.address;
+    let response;
+    try { response = await request(name); } catch { return result("SESSION_UNAVAILABLE"); }
+    const payload = response.status === "ok" ? response.payload : null;
+    let url;
+    try { url = new URL(payload.url); } catch { return result("SESSION_UNAVAILABLE"); }
+    if (url.origin !== address || url.pathname !== "/" || url.search || url.username || url.password ||
+        url.hash.length < 2 || url.href.length > 1024) return result("SECURITY_ERROR");
+    const machine = typeof payload.machine === "string" ? payload.machine.trim().slice(0, 64) : "";
+    return Object.freeze({status: "READY", url: url.href, machine});
+  }
+  return Object.freeze({pair, resume, request, openSession, close() {
     if (current) {
       const op = current;
       if (op.admitted) finish(op);

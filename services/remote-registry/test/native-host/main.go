@@ -54,7 +54,7 @@ type ledger struct {
 func (s *ledger) Enroll(ctx context.Context, g rc.DeviceGrant) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ctx.Err() != nil || s.grant.DeviceID != "" {
+	if ctx.Err() != nil || (s.grant.DeviceID != "" && s.grant.RevokedAt == 0) {
 		return rc.ErrDeviceGrant
 	}
 	s.grant = g
@@ -111,7 +111,11 @@ func run() error {
 			return "", false
 		}
 	}
+	var publicURL string
 	router, err := rc.NewOperationRouter([]rc.Operation{
+		{Name: "session.open", Scopes: []string{"read"}, Handle: func(_ context.Context, _ rc.DeviceGrant, _ json.RawMessage) (json.RawMessage, error) {
+			return json.Marshal(map[string]string{"url": publicURL + "/#session=fixture", "machine": "Fixture computer"})
+		}},
 		{Name: "fixture.read", Scopes: []string{"read"}, Handle: func(_ context.Context, _ rc.DeviceGrant, payload json.RawMessage) (json.RawMessage, error) {
 			if string(payload) != "null" {
 				return nil, rc.ErrOperationProtocol
@@ -153,7 +157,7 @@ func run() error {
 		if gate != nil {
 			gate.Close()
 		}
-		gate, handler, endpoint = newGate, newHandler, next
+		gate, handler, endpoint, publicURL = newGate, newHandler, next, next.URL
 		return nil
 	}
 	if err := replace("https://fixture.trycloudflare.com", 1); err != nil {
@@ -166,6 +170,10 @@ func run() error {
 	}
 	defer listener.Close()
 	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>host interface</title>"))
+	})
 	mux.HandleFunc(rc.RemoteStreamPath, func(w http.ResponseWriter, r *http.Request) {
 		mu.RLock()
 		h := handler
@@ -210,6 +218,16 @@ func run() error {
 				return err
 			}
 			emit(map[string]any{"type": "revoked"})
+		case command == "offer":
+			offer, err := gate.IssuePairingOffer("read")
+			if err != nil {
+				return err
+			}
+			link, err := offer.LauncherURL(time.Now())
+			if err != nil {
+				return err
+			}
+			emit(map[string]any{"type": "offer", "link": link})
 		case command == "stop":
 			return nil
 		default:

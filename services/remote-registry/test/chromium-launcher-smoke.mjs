@@ -11,6 +11,7 @@ import {dirname, extname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {setTimeout as sleep} from "node:timers/promises";
 import {createInterface} from "node:readline";
+import {launcherHeaders} from "../src/index.mjs";
 
 const chrome=process.env.CHROME_BIN??"google-chrome";
 const origin="https://remoteconnect.test";
@@ -21,8 +22,8 @@ let nativeReady, nativeEndpoint, nativeReaderHash;
 const nativeEvents=[];
 const requests={wasm:0,presence:0};
 const mime={".js":"text/javascript",".mjs":"text/javascript",".html":"text/html; charset=utf-8",
-  ".css":"text/css",".svg":"image/svg+xml",".wasm":"application/wasm",".webmanifest":"application/manifest+json"};
-const csp="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'none'";
+  ".css":"text/css",".png":"image/png",".svg":"image/svg+xml",".wasm":"application/wasm",".webmanifest":"application/manifest+json"};
+const csp=launcherHeaders["Content-Security-Policy"];
 
 // Read a bounded, fixed local build before the server accepts any requests.
 // Filesystem paths are constructed here from verified fixture entries, never
@@ -55,7 +56,7 @@ async function loadFixtureResponses(){
   await add("/manifest.webmanifest",root,"manifest.webmanifest","manifest.webmanifest");
   const entries=await readdir(assets,{withFileTypes:true});
   assert.ok(entries.length<=64,"too many fixture assets");
-  const allowedExtensions=new Set([".js",".mjs",".css",".svg",".wasm"]);
+  const allowedExtensions=new Set([".js",".mjs",".css",".svg",".png",".wasm"]);
   for(const entry of entries){
     const name=entry.name;
     const ext=extname(name);
@@ -97,7 +98,7 @@ try {
   const cert=await readFile(join(temp,"cert.pem"));
   const spki=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
   const binary=join(temp,"native-host");
-  execFileSync("go",["build","-o",binary,"./services/remote-registry/test/native-host"],
+  execFileSync("go",["build","-buildvcs=false","-o",binary,"./services/remote-registry/test/native-host"],
     {cwd:join(here,"../../.."),stdio:"inherit"});
   nativeHost=spawn(binary,[join(temp,"cert.pem"),join(temp,"key.pem")],{stdio:["pipe","pipe","inherit"]});
   const events=createInterface({input:nativeHost.stdout,crlfDelay:Infinity});
@@ -150,7 +151,7 @@ try {
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
   const port=server.address().port;
   processChrome=spawn(chrome,["--headless=new","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking",
-    "--disable-sync","--no-first-run","--no-proxy-server","--remote-debugging-port=0",
+    "--disable-sync","--lang=en-US","--accept-lang=en-US","--no-first-run","--no-proxy-server","--remote-debugging-port=0",
     "--user-data-dir="+join(temp,"profile"),"--host-resolver-rules=MAP remoteconnect.test 127.0.0.1:"+port+",MAP fixture.trycloudflare.com 127.0.0.1:"+nativeReady.port+
       ",MAP rotated.trycloudflare.com 127.0.0.1:"+nativeReady.port+",MAP * ~NOTFOUND,EXCLUDE localhost",
     "--ignore-certificate-errors-spki-list="+spki,"about:blank"],{stdio:"ignore"});
@@ -210,13 +211,12 @@ try {
   assert.equal(await evaluate(`fetch("/assets/nonexistent-fixture.js").then(r=>r.status)`),404);
   assert.equal(requests.wasm,0,"WASM loaded before user intent");
   assert.equal(requests.presence,0,"discovery before user intent");
-  await waitEval("document.body.innerText.includes('Remote Connect unavailable.')","malformed fragment was not rejected");
+  await waitEval("document.body.innerText.includes('not a valid pairing code')","malformed fragment was not rejected");
   await cdp("Page.reload");
-  await waitEval("document.body.innerText.includes('Choose an authorized machine to connect.') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Select')","persisted machine not visible");
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Select').click()");
-  await waitEval("[...document.querySelectorAll('button')].some(b=>b.textContent==='Connect'&&!b.disabled)","machine not selected");
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Connect').click()");
-  await waitEval("document.body.innerText.includes('The authorized machine is offline.')","offline discovery not rendered");
+  // A single authorized machine is preselected.
+  await waitEval("document.body.innerText.includes('Selected') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Open'&&!b.disabled)","persisted machine not visible");
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Open').click()");
+  await waitEval("document.body.innerText.includes('The computer is offline.')","offline discovery not rendered");
   assert.equal(requests.wasm,0,"offline discovery must not fetch WASM");
   assert.equal(requests.presence,1,"expected one explicit discovery");
   // Explicit fixture-only runtime smoke under the actual launcher CSP.
@@ -289,6 +289,43 @@ try {
   assert.equal(await evaluate(`globalThis.__nativeFixture.peer.resume(${JSON.stringify(nativeReady.host_key)}).then(r=>r.status)`),"SECURITY_ERROR");
   await evaluate("globalThis.__nativeFixture.peer.close();globalThis.__nativeFixture.store.close();true");
   console.log("Chromium: real WSS/WASM/TLS pairing, persisted identity, endpoint rotation, authorized operation, scope denial and host revocation passed");
+
+  // The same journey through the packaged phone interface: forget the revoked
+  // machine, paste a new link, compare the code and land on the host page.
+  const click=label=>evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}&&!b.disabled).click()`);
+  const shows=text=>`document.body.innerText.includes(${JSON.stringify(text)})`;
+  await cdp("Page.reload");
+  await waitEval("document.readyState==='complete' && "+shows("Add a computer"),"launcher reload unavailable");
+  const nativeRow=`[...document.querySelectorAll('.iapro-remote-machine')].find(li=>li.textContent.includes(${JSON.stringify(nativeEndpoint.host_id.slice(0,12))}))`;
+  await evaluate(nativeRow+".querySelector('button').click()");
+  await waitEval("[...document.querySelectorAll('button')].some(b=>b.textContent==='Open'&&!b.disabled)","native machine not selected");
+  nativeReaderHash=undefined;
+  await click("Open");
+  await waitEval(shows("not authorized on the computer"),"revoked device not explained");
+  await click("Forget");
+  await click("Yes, forget");
+  await waitEval("!"+nativeRow,"machine was not forgotten");
+  command("offer");
+  const {link}=await nativeEvent("offer");
+  await evaluate(`(()=>{const input=document.querySelector('input[type=url]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,${JSON.stringify(link)});
+    input.dispatchEvent(new Event("input",{bubbles:true}));return true;})()`);
+  await waitEval("[...document.querySelectorAll('button')].some(b=>b.textContent==='Use link'&&!b.disabled)","link not accepted by the form");
+  await click("Use link");
+  await waitEval("[...document.querySelectorAll('button')].some(b=>b.textContent==='Confirm and pair')","offer not shown");
+  await click("Confirm and pair");
+  const second=await nativeEvent("approval");
+  await waitEval(shows(second.code),"comparison code not shown");
+  command("approve "+second.code);
+  const again=await nativeEvent("enrolled");
+  // The registry learns about the device a moment later than the host.
+  await waitEval(shows("Waiting for the connection to be ready"),"pending discovery not explained");
+  nativeReaderHash=again.reader_hash;
+  await waitEval("document.title==='host interface'","host interface did not open");
+  assert.equal(await evaluate("location.origin+location.hash"),nativeEndpoint.url+"#session=fixture");
+  await navigate("/");
+  await waitEval(shows("Fixture computer"),"machine name not remembered");
+  console.log("Chromium: phone interface recovered from revocation, paired by link and opened the host interface");
 }finally{
   ws?.close();
   if(processChrome && processChrome.exitCode===null){

@@ -43,6 +43,14 @@ export function takePairingFragment(expectedOrigin, location = globalThis.locati
   return fragment;
 }
 
+// A link scanned or pasted inside the launcher. Only the official launcher
+// address is accepted; the offer still needs explicit confirmation.
+export function pairingFragmentFromLink(text, expectedOrigin) {
+  const value = typeof text === "string" ? text.trim() : "";
+  const prefix = expectedOrigin + "/#rc1=";
+  return value.length <= 1400 && value.startsWith(prefix) ? value.slice(expectedOrigin.length + 1) : null;
+}
+
 // Public pre-TLS selector; secret stays in memory until the inner TLS channel.
 export async function createPairingSelector(offer, devicePublicKey, clientNonce, minSequence, now) {
   if (!offer || !token(offer.offerID) || !scope(offer.scope) || !Number.isSafeInteger(now) ||

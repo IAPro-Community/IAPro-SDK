@@ -143,8 +143,39 @@ function reply(status, body) {
   });
 }
 
+// The launcher is static, public and credential-free. Its security headers are
+// enforced here instead of trusting the asset host configuration.
+const launcherPath = /^\/(?:manifest\.webmanifest|assets\/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.(?:js|mjs|css|svg|png|wasm))?$/;
+export const launcherHeaders = Object.freeze({
+  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'none'",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  // Revalidate on every visit: a stale launcher must never outlive a fix.
+  "Cache-Control": "no-cache",
+});
+
+async function launcherAsset(request, env, url) {
+  const asset = await env.ASSETS.fetch(new Request(url.origin + url.pathname, {
+    method: request.method, headers: request.headers,
+  }));
+  if (asset.status !== 200 && asset.status !== 304) return reply(404, {error: "not_found"});
+  const headers = new Headers(asset.headers);
+  for (const [name, value] of Object.entries(launcherHeaders)) headers.set(name, value);
+  if (url.pathname.endsWith(".wasm")) headers.set("Content-Type", "application/wasm");
+  if (url.pathname.endsWith(".webmanifest")) headers.set("Content-Type", "application/manifest+json");
+  return new Response(asset.body, {status: asset.status, headers});
+}
+
 async function handle(request, env) {
   const url = new URL(request.url);
+  // Links opened from other apps may gain tracking parameters. The launcher
+  // never reads the query, so drop it instead of refusing the page.
+  if ((request.method === "GET" || request.method === "HEAD") && env.ASSETS && launcherPath.test(url.pathname)) {
+    return url.search ? Response.redirect(url.origin + url.pathname, 302) : launcherAsset(request, env, url);
+  }
   if (url.search || url.hash) return reply(400, {error: "invalid_request"});
   const origin = request.headers.get("Origin");
   if (origin && origin !== env.APP_ORIGIN) return reply(403, {error: "forbidden"});

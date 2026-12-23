@@ -9,6 +9,9 @@ import (
 const (
 	discoveryBatch    = 8
 	discoveryInterval = 5 * time.Minute
+	// discoveryRetry follows a failed cycle. It stays far below the registry
+	// rate limit while keeping a new device from waiting a full interval.
+	discoveryRetry = 30 * time.Second
 )
 
 // DiscoveryLedger is a read/revocation port over the existing durable grants.
@@ -108,7 +111,8 @@ func (r *DiscoveryReconciler) step(ctx context.Context) error {
 }
 
 // Run is a blocking, explicitly started loop. It uses bounded periodic
-// retries, with no overlapping cycles and no tight loop on failures.
+// retries, with no overlapping cycles and no tight loop on failures. A local
+// grant change starts a full scan immediately.
 // Cancellation is owned by the host. A closed gate stops reconciliation.
 func (r *DiscoveryReconciler) Run(ctx context.Context) error {
 	if ctx == nil || ctx.Err() != nil || !r.busy.CompareAndSwap(false, true) {
@@ -125,15 +129,36 @@ func (r *DiscoveryReconciler) Run(ctx context.Context) error {
 		if closed {
 			return ErrDeviceGrant
 		}
-		_ = r.step(ctx)
-		timer := time.NewTimer(discoveryInterval)
+		wait := discoveryInterval
+		if err := r.scan(ctx); err != nil {
+			wait = discoveryRetry
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return ctx.Err()
+		case <-r.gate.changed:
+			timer.Stop()
+			r.cursor = ""
 		case <-timer.C:
 		}
 	}
+}
+
+// scan runs one step and, while grants remain unconfirmed on later pages,
+// continues to the end of the ledger. Bounded by the local grant cap.
+func (r *DiscoveryReconciler) scan(ctx context.Context) error {
+	var failed error
+	for range MaxDeviceGrants/discoveryBatch + 1 {
+		if err := r.step(ctx); err != nil {
+			failed = err
+		}
+		if r.cursor == "" || ctx.Err() != nil {
+			break
+		}
+	}
+	return failed
 }
 
 var _ DiscoveryLedger = (*SQLiteDeviceGrants)(nil)

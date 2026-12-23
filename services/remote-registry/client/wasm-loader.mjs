@@ -9,7 +9,7 @@ export function loadRemoteWasm({ origin, GoRuntime = globalThis.Go, fetchAsset =
   if (loading) return loading;
   loading = (async () => {
     const url = origin + "/assets/remote-connect.wasm";
-    const response = await fetchAsset(url, {mode:"same-origin", credentials:"omit", redirect:"error", cache:"no-store", referrerPolicy:"no-referrer"});
+    const response = await fetchAsset(url, {mode:"same-origin", credentials:"omit", redirect:"error", cache:"no-cache", referrerPolicy:"no-referrer"});
     if (!response.ok || response.redirected || response.url !== url ||
         response.headers.get("content-type")?.split(";")[0].trim() !== "application/wasm") throw Error("remote runtime unavailable");
     const go = new GoRuntime();
