@@ -28,7 +28,7 @@ export async function mount({config,fragment,loadRuntime}) {
     const standalone=matchMedia("(display-mode: standalone)").matches || navigator.standalone===true;
     const root=createRoot(document.getElementById("root"));
     root.render(h(RemoteMobileLauncher,{controller,productName:config.productName,
-      labels:locale.labels,copy:locale.copy,standalone}));
+      copy:locale.copy,standalone}));
     // Poll only local state to observe channel closure, not the registry.
     const timer=setInterval(()=>controller.checkConnection(),2000);
     addEventListener("pagehide",()=>{clearInterval(timer);controller.dispose();root.unmount();},{once:true});

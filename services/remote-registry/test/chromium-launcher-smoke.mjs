@@ -213,10 +213,9 @@ try {
   assert.equal(requests.presence,0,"discovery before user intent");
   await waitEval("document.body.innerText.includes('not a valid pairing code')","malformed fragment was not rejected");
   await cdp("Page.reload");
-  // A single authorized machine is preselected.
-  await waitEval("document.body.innerText.includes('Selected') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Open'&&!b.disabled)","persisted machine not visible");
+  await waitEval("!!document.querySelector('.iapro-remote-machine') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Open'&&!b.disabled)","persisted machine not visible");
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Open').click()");
-  await waitEval("document.body.innerText.includes('The computer is offline.')","offline discovery not rendered");
+  await waitEval("document.body.innerText.includes('The computer did not answer.')","offline discovery not rendered");
   assert.equal(requests.wasm,0,"offline discovery must not fetch WASM");
   assert.equal(requests.presence,1,"expected one explicit discovery");
   // Explicit fixture-only runtime smoke under the actual launcher CSP.
@@ -295,12 +294,11 @@ try {
   const click=label=>evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}&&!b.disabled).click()`);
   const shows=text=>`document.body.innerText.includes(${JSON.stringify(text)})`;
   await cdp("Page.reload");
-  await waitEval("document.readyState==='complete' && "+shows("Add a computer"),"launcher reload unavailable");
+  await waitEval("document.readyState==='complete' && "+shows("Add another computer"),"launcher reload unavailable");
   const nativeRow=`[...document.querySelectorAll('.iapro-remote-machine')].find(li=>li.textContent.includes(${JSON.stringify(nativeEndpoint.host_id.slice(0,12))}))`;
-  await evaluate(nativeRow+".querySelector('button').click()");
-  await waitEval("[...document.querySelectorAll('button')].some(b=>b.textContent==='Open'&&!b.disabled)","native machine not selected");
   nativeReaderHash=undefined;
-  await click("Open");
+  // One tap on the machine opens it.
+  await evaluate(nativeRow+".querySelector('button').click()");
   await waitEval(shows("not authorized on the computer"),"revoked device not explained");
   await click("Forget");
   await click("Yes, forget");

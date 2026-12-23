@@ -1,5 +1,4 @@
 import type {ReactElement} from "react";
-import type {RemoteLabels} from "./remote-connect.js";
 export interface MobileLauncherSnapshot {
   readonly status:string;
   readonly machines:readonly {id:string;label:string;enrollment:"PENDING"|"LOCAL_APPROVED";presence:"UNKNOWN"}[];
@@ -21,4 +20,4 @@ export interface MobileLauncherController {
   cancel():void;
   dispose():void;
 }
-export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;labels?:RemoteLabels;copy?:Record<string,string>;standalone?:boolean}):ReactElement;
+export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;copy?:Record<string,string>;standalone?:boolean}):ReactElement;
