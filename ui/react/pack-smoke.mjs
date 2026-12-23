@@ -51,7 +51,7 @@ assert.match(renderToStaticMarkup(createElement(sdk.RemoteMobileLauncher, {
     getSnapshot: unexpected, subscribe: unexpected, select: unexpected, pair: unexpected,
     resume: unexpected, refresh: unexpected, checkConnection: unexpected, cancel: unexpected, dispose: unexpected
   }
-})), /No computer paired yet/);
+})), /Connect your computer/);
 `);
     writeFileSync(join(consumer, "smoke.ts"), `
 import { createElement } from "react";
