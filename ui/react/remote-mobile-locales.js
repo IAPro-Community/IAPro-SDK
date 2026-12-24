@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Text of the mobile launcher. English is the fallback for any other language.
 export const defaultCopy=Object.freeze({
+  NOTIFY_HINT:"Tap Turn on alerts on the computer you want to hear from.",
+  NOTIFY_ON:"Alerts turned on. They keep working when the computer's address changes.",
+  NOTIFY_OFF:"Alerts turned off on this device.",
+  NOTIFY_BLOCKED:"Alerts are blocked. Allow notifications for this page in the phone's settings.",
+  NOTIFY_OUTDATED:"This computer cannot send alerts yet. Update the app on it and try again.",
+  NOTIFY_FAILED:"Could not turn alerts on. Try again.",
+  notifyOn:"Alerts are on",
+  notifyOff:"Know when it needs you",
+  notifyStart:"Turn on alerts",
+  notifyStop:"Turn off",
+  installNotify:"On iPhone, alerts only work from the installed app: add this page to the home screen before pairing and enter through the icon.",
   READY:"Choose a computer.",
   PAIR_OFFER:"Check that this code came from your own computer's screen.",
   PAIRING:"Starting a secure pairing.",
@@ -49,6 +60,17 @@ export const defaultCopy=Object.freeze({
 });
 
 const pt=Object.freeze({
+  NOTIFY_HINT:"Toque em Ativar avisos no computador que você quer acompanhar.",
+  NOTIFY_ON:"Avisos ativados. Eles continuam quando o endereço do computador muda.",
+  NOTIFY_OFF:"Avisos desativados neste aparelho.",
+  NOTIFY_BLOCKED:"Os avisos estão bloqueados. Permita notificações desta página nos ajustes do celular.",
+  NOTIFY_OUTDATED:"Este computador ainda não envia avisos. Atualize o aplicativo nele e tente de novo.",
+  NOTIFY_FAILED:"Não foi possível ativar os avisos. Tente de novo.",
+  notifyOn:"Avisos ativados",
+  notifyOff:"Saiba quando ele precisar de você",
+  notifyStart:"Ativar avisos",
+  notifyStop:"Desativar",
+  installNotify:"No iPhone, os avisos só funcionam no aplicativo instalado: adicione esta página à tela inicial antes de parear e entre pelo ícone.",
   READY:"Escolha um computador.",
   PAIR_OFFER:"Confira se este código veio da tela do seu próprio computador.",
   PAIRING:"Iniciando um pareamento seguro.",
@@ -97,6 +119,17 @@ const pt=Object.freeze({
 });
 
 const es=Object.freeze({
+  NOTIFY_HINT:"Toca Activar avisos en el ordenador que quieres seguir.",
+  NOTIFY_ON:"Avisos activados. Siguen funcionando cuando cambia la dirección del ordenador.",
+  NOTIFY_OFF:"Avisos desactivados en este dispositivo.",
+  NOTIFY_BLOCKED:"Los avisos están bloqueados. Permite las notificaciones de esta página en los ajustes del móvil.",
+  NOTIFY_OUTDATED:"Este ordenador aún no envía avisos. Actualiza la aplicación en él e inténtalo de nuevo.",
+  NOTIFY_FAILED:"No se pudieron activar los avisos. Inténtalo de nuevo.",
+  notifyOn:"Avisos activados",
+  notifyOff:"Entérate cuando te necesite",
+  notifyStart:"Activar avisos",
+  notifyStop:"Desactivar",
+  installNotify:"En iPhone, los avisos solo funcionan en la aplicación instalada: añade esta página a la pantalla de inicio antes de vincular y entra por el icono.",
   READY:"Elige un ordenador.",
   PAIR_OFFER:"Comprueba que este código viene de la pantalla de tu propio ordenador.",
   PAIRING:"Iniciando una vinculación segura.",

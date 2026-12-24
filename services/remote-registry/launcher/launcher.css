@@ -38,6 +38,8 @@ code{overflow-wrap:anywhere}
   padding:1rem;border:1px solid var(--line);border-radius:.8rem;background:var(--panel)}
 .iapro-remote-machine p{font-size:.95rem;color:var(--soft)}
 .iapro-remote-forget{grid-column:1/-1;padding-top:.75rem;border-top:1px solid var(--line)}
+.iapro-remote-notify{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding-top:.75rem;border-top:1px solid var(--line)}
+.iapro-remote-notify button{flex:none}
 .iapro-remote-forget p{flex-basis:100%}
 .iapro-remote-add ol{display:grid;gap:.6rem;margin-bottom:1.25rem;padding-inline-start:1.4rem;color:var(--soft)}
 .iapro-remote-add>div>button{width:100%}

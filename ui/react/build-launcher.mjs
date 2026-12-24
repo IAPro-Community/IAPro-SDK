@@ -9,7 +9,7 @@ await mkdir(dirname(out),{recursive:true});
 const result=await build({absWorkingDir:here,entryPoints:["launcher-entry.js"],outfile:out,
   bundle:true,format:"esm",platform:"browser",target:"es2022",minify:true,write:false,metafile:true,
   external:["/assets/*"],define:{"process.env.NODE_ENV":JSON.stringify("production")},legalComments:"eof"});
-const allowed=new Set(["/assets/identity-store.mjs","/assets/mobile-launcher.mjs"]);
+const allowed=new Set(["/assets/identity-store.mjs","/assets/mobile-launcher.mjs","/assets/notifications.mjs"]);
 for(const output of Object.values(result.metafile.outputs))for(const item of output.imports){
   if(item.external&&!allowed.has(item.path))throw Error("unexpected external launcher import");
 }

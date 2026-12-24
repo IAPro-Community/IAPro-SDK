@@ -64,7 +64,7 @@ DPoP (RFC 9449, https://www.rfc-editor.org/rfc/rfc9449.html) sender-constrains O
 
 ### Shared launcher shell
 
-`RemoteConnectLauncher` composes the controlled React components under `RemoteConnectProvider`. Branding and labels are consumer-controlled. Status refresh is an explicit action, stale pairing content is discarded unless its ID matches the current offer, and device management is a host-supplied display preference, never permission. The shell renders no product workspaces or privileged APIs. It is not yet an installable PWA: browser entrypoint, audited pairing/resume adapter, manifest, static-asset deployment, CSP and real mobile tests remain required. No Service Worker caches credentials or authenticated data. SDK #34 is developing the standard TLS 1.3 / WebSocket / WASM channel and remains a separate gate. No consumer or production deployment changes.
+`RemoteConnectLauncher` composes the controlled React components under `RemoteConnectProvider`. Branding and labels are consumer-controlled. Status refresh is an explicit action, stale pairing content is discarded unless its ID matches the current offer, and device management is a host-supplied display preference, never permission. The shell renders no product workspaces or privileged APIs. It is not yet an installable PWA: browser entrypoint, audited pairing/resume adapter, manifest, static-asset deployment, CSP and real mobile tests remain required. The only Service Worker shows notifications and has no fetch handler, so it never caches credentials or authenticated data. SDK #34 is developing the standard TLS 1.3 / WebSocket / WASM channel and remains a separate gate. No consumer or production deployment changes.
 
 ### Versioned QR compatibility
 

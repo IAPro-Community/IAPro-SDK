@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — notifications at the fixed Connect address
+
+- The phone launcher can subscribe to notifications of each paired machine. The subscription goes to the machine through the admitted channel (`push.state`, `push.subscribe`, `push.unsubscribe`), so it survives a new tunnel address and the registry learns nothing about it.
+- `session.open` may carry a product route, sent when a notification is tapped. The machine decides which routes it accepts; the address must still be its own signed endpoint.
+- The Worker serves `/notifications.js` and allows `worker-src 'self'`. That worker has no fetch handler and stores nothing.
+
 ## Unreleased — Windows job ownership cleanup
 
 - Configure requested Windows jobs with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before any subprocess starts. Failure to configure ownership closes the handle and refuses dispatch.
