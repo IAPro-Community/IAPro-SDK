@@ -3,13 +3,16 @@
 import {parsePairingFragment,pairingFragmentFromLink} from "./pairing-offer.mjs";
 import {createDiscoveryClient} from "./discovery.mjs";
 import {createBrowserPeerClient} from "./browser-peer.mjs";
+import {parseLaunchIntent} from "./launch-intent.mjs";
 
 // Product operation that returns a single-use address of the host interface.
 const SESSION_OPERATION = "session.open";
+const PUSH_STATE = "push.state", PUSH_SUBSCRIBE = "push.subscribe", PUSH_UNSUBSCRIBE = "push.unsubscribe";
 // A device approved seconds ago may not be in the registry yet. Ask again a
 // few times, well below the registry rate limit.
 const SYNC_ATTEMPTS = 12, SYNC_DELAY = 2500;
 const noNames = Object.freeze({get:()=>"",set(){},remove(){}});
+const noNotifications = Object.freeze({supported:false,permit:async()=>false,enabled:async()=>false,remove:async()=>{}});
 const wait = (ms,signal) => new Promise((resolve,reject)=>{
   const timer = setTimeout(resolve,ms);
   signal.addEventListener("abort",()=>{clearTimeout(timer);reject(Error("canceled"));},{once:true});
@@ -18,9 +21,9 @@ const wait = (ms,signal) => new Promise((resolve,reject)=>{
 // onOpen receives the verified address of the host interface. Without it the
 // launcher stops at the admitted channel.
 export async function createMobileLauncher({origin, fragment, store, loadRuntime, onOpen,
-  names = noNames, pause = wait, now = () => Math.floor(Date.now()/1000), makePeer = createBrowserPeerClient, makeDiscovery = createDiscoveryClient}) {
+  names = noNames, notifications = noNotifications, pause = wait, now = () => Math.floor(Date.now()/1000), makePeer = createBrowserPeerClient, makeDiscovery = createDiscoveryClient}) {
   const listeners = new Set();
-  let snapshot = Object.freeze({status:"READY", machines:Object.freeze([]), offer:null, code:null, selected:null, pending:false});
+  let snapshot = Object.freeze({status:"READY", machines:Object.freeze([]), offer:null, code:null, selected:null, pending:false, notifications:notifications.supported});
   let offer, peer, operation, disposed = false;
   function publish(patch) {
     if (disposed) return;
@@ -29,9 +32,10 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
   }
   async function reloadMachines() {
     const rows = await store.listMachines();
-    const machines = Object.freeze(rows.map(row => Object.freeze({
+    const notified = await Promise.all(rows.map(row => notifications.enabled(row.id)));
+    const machines = Object.freeze(rows.map((row,index) => Object.freeze({
       id:row.id, label:names.get(row.id) || row.id.slice(0,12),
-      enrollment:row.enrollment, presence:"UNKNOWN",
+      enrollment:row.enrollment, presence:"UNKNOWN", notified:notified[index],
     })));
     const approved = machines.filter(m=>m.enrollment==="LOCAL_APPROVED");
     // With a single authorized machine there is nothing to choose.
@@ -54,23 +58,30 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
       publish({pending:false,code:null});
     }
   }
-  async function connect(op,id,attempts) {
+  // Returns an admitted client, or publishes why there is none.
+  async function admit(op,id,attempts) {
     publish({status:"CONNECTING"});
     const pin=await store.resolveHostPin(id);
-    if(!pin){publish({status:"RECONCILIATION_REQUIRED"});return;}
+    if(!pin){publish({status:"RECONCILIATION_REQUIRED"});return null;}
     const client=await getPeer();
     let r;
     for(let left=attempts;;left--){
-      if(op.signal.aborted){publish({status:"READY"});return;}
+      if(op.signal.aborted){publish({status:"READY"});return null;}
       r=await client.resume(pin,{signal:op.signal});
       if(r.status!=="NOT_DISCOVERABLE" || left<=1)break;
       publish({status:"SYNCING"});
       await pause(SYNC_DELAY,op.signal);
     }
-    if (op.signal.aborted) { client.close(); publish({status:"READY"}); return; }
-    if (r.status!=="ADMITTED" || !onOpen) {publish({status:r.status});return;}
+    if (op.signal.aborted) { client.close(); publish({status:"READY"}); return null; }
+    if (r.status!=="ADMITTED") {publish({status:r.status});return null;}
+    return client;
+  }
+  async function connect(op,id,attempts,route) {
+    const client=await admit(op,id,attempts);
+    if (!client) return;
+    if (!onOpen) {publish({status:"ADMITTED"});return;}
     publish({status:"OPENING"});
-    const session=await client.openSession(SESSION_OPERATION);
+    const session=await client.openSession(SESSION_OPERATION, route ? {route} : null);
     // The channel only had to deliver the address.
     client.close();
     if (op.signal.aborted) {publish({status:"READY"});return;}
@@ -78,13 +89,45 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
     if (session.machine) {names.set(id,session.machine);await reloadMachines();}
     onOpen(session.url);
   }
+  async function changeNotifications(op,id,on) {
+    if (on) {
+      // Inside the tap: browsers ignore a permission request made later.
+      if (!await notifications.permit()) {publish({status:"NOTIFY_BLOCKED"});return;}
+    } else {
+      // Local first: the person asked for silence even if the machine is off.
+      await notifications.remove(id);
+      await reloadMachines();
+    }
+    const client=await admit(op,id,1);
+    if (!client) {if(!on) publish({status:"NOTIFY_OFF"});return;}
+    try {
+      if (!on) {await client.request(PUSH_UNSUBSCRIBE);publish({status:"NOTIFY_OFF"});return;}
+      const state=await client.request(PUSH_STATE);
+      if (state.status!=="ok" || typeof state.payload?.public_key!=="string") {publish({status:"NOTIFY_OUTDATED"});return;}
+      const saved=await client.request(PUSH_SUBSCRIBE,await notifications.subscribe(id,state.payload.public_key));
+      if (saved.status!=="ok") throw Error("subscription refused");
+      publish({status:"NOTIFY_ON"});
+    } catch {
+      // A subscription the machine does not know would look active and stay silent.
+      if (on) await notifications.remove(id).catch(()=>{});
+      publish({status:on?"NOTIFY_FAILED":"NOTIFY_OFF"});
+    } finally {client.close();await reloadMachines();}
+  }
   async function loadOffer(value) {
     offer=await parsePairingFragment(value,origin,now());
     publish({status:"PAIR_OFFER",code:null,offer:Object.freeze({hostID:offer.endpoint.host_id,scope:offer.scope,expiresAt:offer.expiresAt})});
   }
   try {
     await reloadMachines();
-    if (fragment) {
+    const intent = parseLaunchIntent(fragment);
+    if (intent?.notifications) publish({status:"NOTIFY_HINT"});
+    else if (intent) {
+      // Only machines this device already trusts; anything else is ignored.
+      if (snapshot.machines.some(m=>m.id===intent.open && m.enrollment==="LOCAL_APPROVED")) {
+        publish({selected:intent.open});
+        queueMicrotask(()=>void run(op=>connect(op,intent.open,1,intent.route)));
+      }
+    } else if (fragment) {
       try {await loadOffer(fragment);}
       catch {offer=undefined;publish({status:"LINK_INVALID",offer:null});}
     }
@@ -139,11 +182,18 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
       if(!snapshot.machines.some(m=>m.id===id))return Promise.resolve();
       return run(async()=>{
         peer?.close();
+        await notifications.remove(id).catch(()=>{});
         await store.forget(id);
         names.remove(id);
         await reloadMachines();
         publish({status:"READY"});
       });
+    },
+    // Call directly from the tap that asked for it.
+    setNotifications(id,on){
+      if(offer || snapshot.status==="ADMITTED" || !notifications.supported ||
+          !snapshot.machines.some(m=>m.id===id && m.enrollment==="LOCAL_APPROVED"))return Promise.resolve();
+      return run(op=>changeNotifications(op,id,on));
     },
     checkConnection(){
       if(!disposed && !operation && snapshot.status==="ADMITTED" && !peer?.active()) publish({status:"OFFLINE"});

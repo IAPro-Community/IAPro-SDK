@@ -49,12 +49,15 @@ for (const [name,size,maskable] of [["icon-180",180,true],["icon-192",192,false]
   await writeFile(join(assets,name+".png"),launcherIcon(size,config.themeColor,maskable));
 }
 await cp(join(here,"launcher.css"),join(assets,"launcher.css"));
-// No service worker: never cache discovery responses, keys, sessions, offers
-// or product data. Installation support is browser-dependent and needs testing.
+// The only service worker shows notifications. It has no fetch handler, so
+// discovery responses, keys, sessions, offers and product data are never
+// cached. It sits at the root because its registrations use /m/<machine>/.
+await cp(join(here,"notifications.js"),join(out,"notifications.js"));
+// Installation support is browser-dependent and needs testing.
 // The Worker enforces the same headers; the file documents the contract for
 // other static hosts.
 await writeFile(join(out,"_headers"),"/*\n"+Object.entries(launcherHeaders).map(([name,value])=>"  "+name+": "+value+"\n").join("")+"\n/assets/remote-connect.wasm\n  Content-Type: application/wasm\n");
-const files = ["index.html","manifest.webmanifest","_headers",...(await readdir(assets)).sort().map(x=>"assets/"+x)];
+const files = ["index.html","manifest.webmanifest","notifications.js","_headers",...(await readdir(assets)).sort().map(x=>"assets/"+x)];
 const inventory = {};
 for(const file of files) {
   const body = await readFile(join(out,file));

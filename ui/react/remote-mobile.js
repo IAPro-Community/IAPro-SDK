@@ -8,7 +8,7 @@ const serverSnapshot=()=>empty;
 // States that may mean this device is no longer known by the machine.
 const lost=new Set(["ALREADY_PAIRED","NOT_DISCOVERABLE","RECONCILIATION_REQUIRED","IDENTITY_LOST","SECURITY_ERROR"]);
 // Idle states that are not a problem to solve.
-const calm=new Set(["READY","CANCELED","LOCAL_APPROVED","ADMITTED"]);
+const calm=new Set(["READY","CANCELED","LOCAL_APPROVED","ADMITTED","NOTIFY_HINT","NOTIFY_ON","NOTIFY_OFF"]);
 
 const button=(label,onClick,{disabled=false,primary=false,name}={})=>h("button",{type:"button",onClick,disabled,
   "aria-label":name,className:primary?"iapro-remote-primary":undefined},label);
@@ -37,7 +37,7 @@ function AddMachine({controller,text,first}) {
         h("button",{type:"submit",disabled:!link.trim()},text.useLink))));
 }
 
-function Machine({machine,controller,text,forgettable}) {
+function Machine({machine,controller,text,forgettable,notifications}) {
   const [confirming,setConfirming]=useState(false);
   const approved=machine.enrollment==="LOCAL_APPROVED";
   return h("li",{className:"iapro-remote-machine"},
@@ -45,6 +45,13 @@ function Machine({machine,controller,text,forgettable}) {
     // One tap opens: choosing and opening are the same intention.
     approved?button(text.connect,()=>{controller.select(machine.id);void controller.resume();},
       {primary:true,name:text.connect+" — "+machine.label}):null,
+    approved&&notifications
+      ? h("div",{className:"iapro-remote-notify"},
+        h("p",null,machine.notified?text.notifyOn:text.notifyOff),
+        button(machine.notified?text.notifyStop:text.notifyStart,
+          ()=>void controller.setNotifications(machine.id,!machine.notified),
+          {name:(machine.notified?text.notifyStop:text.notifyStart)+" — "+machine.label}))
+      : null,
     forgettable
       ? h("div",{className:"iapro-remote-forget"},
         confirming
@@ -59,7 +66,7 @@ function Machine({machine,controller,text,forgettable}) {
 // One task per screen: confirm an offer, compare the code, wait, or choose a
 // machine. The controller owns the credential lifecycle and never passes
 // secrets to React.
-export function RemoteMobileLauncher({controller,productName,copy={},standalone=false}) {
+export function RemoteMobileLauncher({controller,productName,copy={},standalone=false,installForNotifications=false}) {
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,serverSnapshot);
   const text={...defaultCopy,...copy};
   const admitted=state.status==="ADMITTED";
@@ -90,10 +97,10 @@ export function RemoteMobileLauncher({controller,productName,copy={},standalone=
   else screen=h("div",{className:"iapro-remote-home"},
     state.machines.length>0?h("section",{className:"iapro-remote-machines","aria-label":text.machines},
       h("h2",null,text.machines),
-      h("ul",null,state.machines.map(machine=>h(Machine,{key:machine.id,machine,controller,text,
+      h("ul",null,state.machines.map(machine=>h(Machine,{key:machine.id,machine,controller,text,notifications:state.notifications===true,
         forgettable:machine.enrollment==="PENDING"||(lost.has(state.status)&&machine.id===state.selected)})))):null,
     h(AddMachine,{controller,text,first:state.machines.length===0}),
-    standalone?null:h("p",{className:"iapro-remote-hint"},text.installHint));
+    standalone?null:h("p",{className:"iapro-remote-hint"},installForNotifications?text.installNotify:text.installHint));
   return h("main",{className:"iapro-remote-launcher","aria-busy":state.pending},
     h("header",null,h("h1",null,productName)),
     h("p",{role:"status","aria-live":"polite","data-tone":problem?"problem":"info"},status),

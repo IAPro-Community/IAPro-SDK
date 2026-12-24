@@ -113,8 +113,14 @@ func run() error {
 	}
 	var publicURL string
 	router, err := rc.NewOperationRouter([]rc.Operation{
-		{Name: "session.open", Scopes: []string{"read"}, Handle: func(_ context.Context, _ rc.DeviceGrant, _ json.RawMessage) (json.RawMessage, error) {
-			return json.Marshal(map[string]string{"url": publicURL + "/#session=fixture", "machine": "Fixture computer"})
+		{Name: "session.open", Scopes: []string{"read"}, Handle: func(_ context.Context, _ rc.DeviceGrant, payload json.RawMessage) (json.RawMessage, error) {
+			var request struct {
+				Route string `json:"route"`
+			}
+			if err := json.Unmarshal(payload, &request); err != nil {
+				return nil, rc.ErrOperationProtocol
+			}
+			return json.Marshal(map[string]string{"url": publicURL + "/#session=fixture" + request.Route, "machine": "Fixture computer"})
 		}},
 		{Name: "fixture.read", Scopes: []string{"read"}, Handle: func(_ context.Context, _ rc.DeviceGrant, payload json.RawMessage) (json.RawMessage, error) {
 			if string(payload) != "null" {

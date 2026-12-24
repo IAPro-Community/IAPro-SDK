@@ -47,8 +47,8 @@ test("pending identities cannot be selected and malformed offers never start run
   c.dispose();
 });
 
-function flow({resumes=["ADMITTED"],session={status:"READY",url:f.endpoint.url+"/#session=x",machine:"Office"},approved=[]}={}) {
-  const opened=[],saved=new Map(),statuses=[];
+function flow({resumes=["ADMITTED"],session={status:"READY",url:f.endpoint.url+"/#session=x",machine:"Office"},approved=[],answers={}}={}) {
+  const asked=[],opened=[],saved=new Map(),statuses=[];
   let machines=approved.map(id=>({id,enrollment:"LOCAL_APPROVED"})),closed=0;
   const options={origin,now:()=>now,onOpen:url=>opened.push(url),pause:async()=>{},
     names:{get:id=>saved.get(id)??"",set:(id,name)=>saved.set(id,name),remove:id=>saved.delete(id)},
@@ -57,9 +57,10 @@ function flow({resumes=["ADMITTED"],session={status:"READY",url:f.endpoint.url+"
     loadRuntime:async()=>({}),makeDiscovery:()=>({}),
     makePeer:()=>({pair:async(_offer,{onCode})=>{onCode("123456");machines=[{id:f.endpoint.host_id,enrollment:"LOCAL_APPROVED"}];return {status:"LOCAL_APPROVED"};},
       resume:async()=>({status:resumes.length>1?resumes.shift():resumes[0]}),
-      openSession:async name=>{assert.equal(name,"session.open");return session;},
+      openSession:async (name,payload)=>{assert.equal(name,"session.open");asked.push(payload);return session;},
+      request:async (name,payload)=>{asked.push([name,payload]);return answers[name]??{status:"denied",payload:null};},
       active:()=>false,close(){closed++;}})};
-  return {options,opened,saved,statuses,closed:()=>closed,
+  return {options,asked,opened,saved,statuses,closed:()=>closed,
     watch(c){c.subscribe(()=>{const s=c.getSnapshot().status;if(statuses.at(-1)!==s)statuses.push(s);});return c;}};
 }
 
@@ -112,4 +113,71 @@ test("only links of this launcher are read, and a paired machine keeps its key",
   assert.equal(c.getSnapshot().status,"ALREADY_PAIRED");
   assert.deepEqual(t.opened,[]);
   c.dispose();
+});
+
+function device({granted=true}={}) {
+  const on=new Set(),calls=[];
+  return {on,calls,supported:true,permit:async()=>{calls.push("permit");return granted;},enabled:async id=>on.has(id),
+    subscribe:async(id,key)=>{calls.push("subscribe "+key);on.add(id);return {endpoint:"https://push.example/1"};},
+    remove:async id=>{calls.push("remove");on.delete(id);}};
+}
+const id=f.endpoint.host_id;
+const settled=c=>new Promise(resolve=>{const check=()=>{if(!c.getSnapshot().pending&&c.getSnapshot().status!=="READY")resolve();};c.subscribe(check);});
+
+test("alerts are asked inside the tap and handed only to the machine",async()=>{
+  const ok={status:"ok",payload:{public_key:"KEY"}};
+  const t=flow({approved:[id],answers:{"push.state":ok,"push.subscribe":ok,"push.unsubscribe":ok}}),notifications=device();
+  const c=await createMobileLauncher({...t.options,notifications});
+  assert.deepEqual(notifications.calls,[]);
+  const work=c.setNotifications(id,true);
+  assert.deepEqual(notifications.calls,["permit"],"the permission request must not wait for the network");
+  await work;
+  assert.equal(c.getSnapshot().status,"NOTIFY_ON");
+  assert.equal(c.getSnapshot().machines[0].notified,true);
+  assert.deepEqual(t.asked,[["push.state",undefined],["push.subscribe",{endpoint:"https://push.example/1"}]]);
+  await c.setNotifications(id,false);
+  assert.equal(c.getSnapshot().status,"NOTIFY_OFF");
+  assert.equal(c.getSnapshot().machines[0].notified,false);
+  assert.deepEqual(t.opened,[]);
+  c.dispose();
+});
+
+test("alerts never look active when the machine did not accept them",async()=>{
+  for(const [expected,answers,granted] of [["NOTIFY_BLOCKED",{},false],["NOTIFY_OUTDATED",{},true],
+    ["NOTIFY_FAILED",{"push.state":{status:"ok",payload:{public_key:"KEY"}}},true]]) {
+    const t=flow({approved:[id],answers}),notifications=device({granted});
+    const c=await createMobileLauncher({...t.options,notifications});
+    await c.setNotifications(id,true);
+    assert.equal(c.getSnapshot().status,expected);
+    assert.equal(c.getSnapshot().machines[0].notified,false);
+    c.dispose();
+  }
+});
+
+test("alerts can be silenced with the machine off, and end when it is forgotten",async()=>{
+  const t=flow({resumes:["OFFLINE"],approved:[id]}),notifications=device();
+  notifications.on.add(id);
+  const c=await createMobileLauncher({...t.options,notifications});
+  await c.setNotifications(id,false);
+  assert.equal(c.getSnapshot().status,"NOTIFY_OFF");
+  notifications.on.add(id);
+  await c.forget(id);
+  assert.equal(notifications.on.size,0);
+  c.dispose();
+});
+
+test("a tapped notification opens its machine at the requested route",async()=>{
+  const t=flow({approved:[id]});
+  const c=await createMobileLauncher({...t.options,fragment:"#open="+id+"&route="+encodeURIComponent("/p/a/terminals/b")});
+  await settled(c);
+  assert.deepEqual(t.asked,[{route:"/p/a/terminals/b"}]);
+  assert.equal(t.opened.length,1);
+  c.dispose();
+  for(const fragment of ["#open="+"B".repeat(43)+"&route=%2Fagents","#open="+id+"&route=https%3A%2F%2Fevil.example","#open="+id+"&route=%2F%2Fevil.example"]) {
+    const other=flow({approved:[id]});
+    const refused=await createMobileLauncher({...other.options,fragment});
+    await new Promise(resolve=>setTimeout(resolve,5));
+    assert.deepEqual(other.asked,[]);assert.deepEqual(other.opened,[]);
+    refused.dispose();
+  }
 });

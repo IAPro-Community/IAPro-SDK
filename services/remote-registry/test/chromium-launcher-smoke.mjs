@@ -54,6 +54,7 @@ async function loadFixtureResponses(){
   };
   await add("/",root,"index.html","index.html");
   await add("/manifest.webmanifest",root,"manifest.webmanifest","manifest.webmanifest");
+  await add("/notifications.js",root,"notifications.js","notifications.js");
   const entries=await readdir(assets,{withFileTypes:true});
   assert.ok(entries.length<=64,"too many fixture assets");
   const allowedExtensions=new Set([".js",".mjs",".css",".svg",".png",".wasm"]);
@@ -65,7 +66,7 @@ async function loadFixtureResponses(){
     assert.ok(entry.isFile()&&allowedExtensions.has(ext)&&validStem,"invalid fixture asset");
     await add("/assets/"+name,assets,name,"assets/"+name,/^[a-z0-9-]+\.mjs$/.test(name)?["/client/"+name]:[]);
   }
-  assert.equal(Object.keys(inventory.files).length,entries.length+3,"unexpected fixture inventory");
+  assert.equal(Object.keys(inventory.files).length,entries.length+4,"unexpected fixture inventory");
   for(const path of ["/assets/launcher.js","/assets/remote-connect.wasm","/assets/wasm_exec.js","/assets/bootstrap.mjs"]){
     assert.ok(responses.has(path),"required fixture asset missing");
   }
@@ -324,6 +325,29 @@ try {
   await navigate("/");
   await waitEval(shows("Fixture computer"),"machine name not remembered");
   console.log("Chromium: phone interface recovered from revocation, paired by link and opened the host interface");
+
+  // A push reaches the machine's own worker under the enforced policy, and
+  // tapping it leads to the route on the current address of that machine.
+  const machine=nativeEndpoint.host_id;
+  await cdp("Browser.grantPermissions",{origin,permissions:["notifications"]});
+  let registrationId;
+  ws.addEventListener("message",({data})=>{
+    const {method,params}=JSON.parse(data);
+    if(method==="ServiceWorker.workerRegistrationUpdated")registrationId=params.registrations.find(r=>r.scopeURL===origin+"/m/"+machine+"/")?.registrationId??registrationId;
+  });
+  await cdp("ServiceWorker.enable");
+  await evaluate(`navigator.serviceWorker.register("/notifications.js",{scope:"/m/${machine}/"}).then(r=>{globalThis.__worker=r;return true;})`);
+  await waitEval("globalThis.__worker.active?.state==='activated'","notification worker not activated");
+  for(let i=0;i<50&&!registrationId;i++)await sleep(100);
+  assert.ok(registrationId,"notification worker not reported");
+  await cdp("ServiceWorker.deliverPushMessage",{origin,registrationId,
+    data:JSON.stringify({title:"Agent",body:"Project",url:"/p/a/terminals/b",tag:"t",group:"g"})});
+  await waitEval("globalThis.__worker.getNotifications().then(l=>l.length===1&&l[0].title==='Agent'&&l[0].data.route==='/p/a/terminals/b')","push was not shown");
+  assert.equal(await evaluate("navigator.serviceWorker.controller === null"),true,"the launcher must stay outside the worker");
+  await navigate("/#open="+machine+"&route="+encodeURIComponent("/p/a/terminals/b"));
+  await waitEval("document.title==='host interface'","notification did not open its machine");
+  assert.equal(await evaluate("location.origin+location.hash"),nativeEndpoint.url+"#session=fixture/p/a/terminals/b");
+  console.log("Chromium: push shown by the machine's worker and opened at its route");
 }finally{
   ws?.close();
   if(processChrome && processChrome.exitCode===null){

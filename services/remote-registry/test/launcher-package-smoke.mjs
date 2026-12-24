@@ -11,7 +11,7 @@ for(const [file,meta] of Object.entries(inventory.files)){
   assert.equal(meta.bytes,body.length);
   assert.equal(meta.sha256,createHash("sha256").update(body).digest("hex"));
 }
-for(const file of ["assets/launcher.js","assets/bootstrap.mjs","assets/mobile-launcher.mjs","assets/remote-connect.wasm","assets/wasm_exec.js","manifest.webmanifest","index.html","_headers"]){
+for(const file of ["assets/launcher.js","assets/bootstrap.mjs","assets/mobile-launcher.mjs","assets/remote-connect.wasm","assets/wasm_exec.js","assets/launch-intent.mjs","assets/notifications.mjs","notifications.js","manifest.webmanifest","index.html","_headers"]){
   assert.ok(inventory.files[file],file+" missing");
 }
 const html=await readFile(join(root,"index.html"),"utf8");
@@ -20,6 +20,8 @@ assert.doesNotMatch(html,/src="https?:/);
 const header=await readFile(join(root,"_headers"),"utf8");
 assert.match(header,/frame-ancestors 'none'/);
 assert.match(header,/Cache-Control: no-cache/);
+assert.match(header,/worker-src 'self'/);
+assert.doesNotMatch(await readFile(join(root,"notifications.js"),"utf8"),/"fetch"|caches|importScripts/);
 assert.match(header,/camera=\(self\)/);
 assert.match(header,/application\/wasm/);
 const manifest=JSON.parse(await readFile(join(root,"manifest.webmanifest"),"utf8"));

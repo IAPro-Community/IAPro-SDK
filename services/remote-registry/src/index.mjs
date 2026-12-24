@@ -145,9 +145,9 @@ function reply(status, body) {
 
 // The launcher is static, public and credential-free. Its security headers are
 // enforced here instead of trusting the asset host configuration.
-const launcherPath = /^\/(?:manifest\.webmanifest|assets\/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.(?:js|mjs|css|svg|png|wasm))?$/;
+const launcherPath = /^\/(?:manifest\.webmanifest|notifications\.js|assets\/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.(?:js|mjs|css|svg|png|wasm))?$/;
 export const launcherHeaders = Object.freeze({
-  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'self'",
   "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
   "Referrer-Policy": "no-referrer",
   "Strict-Transport-Security": "max-age=31536000",

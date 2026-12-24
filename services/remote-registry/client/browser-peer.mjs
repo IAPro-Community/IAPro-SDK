@@ -144,16 +144,16 @@ export function createBrowserPeerClient({ origin, store, discovery, runtime, loa
   // Ask the admitted host for a single-use address of its own interface. The
   // answer may only point at the signed endpoint of this same channel, so a
   // host can never send the browser somewhere else.
-  async function openSession(name) {
+  async function openSession(name, payload = null) {
     const address = current?.address;
     let response;
-    try { response = await request(name); } catch { return result("SESSION_UNAVAILABLE"); }
-    const payload = response.status === "ok" ? response.payload : null;
+    try { response = await request(name, payload); } catch { return result("SESSION_UNAVAILABLE"); }
+    const answer = response.status === "ok" ? response.payload : null;
     let url;
-    try { url = new URL(payload.url); } catch { return result("SESSION_UNAVAILABLE"); }
+    try { url = new URL(answer.url); } catch { return result("SESSION_UNAVAILABLE"); }
     if (url.origin !== address || url.pathname !== "/" || url.search || url.username || url.password ||
         url.hash.length < 2 || url.href.length > 1024) return result("SECURITY_ERROR");
-    const machine = typeof payload.machine === "string" ? payload.machine.trim().slice(0, 64) : "";
+    const machine = typeof answer.machine === "string" ? answer.machine.trim().slice(0, 64) : "";
     return Object.freeze({status: "READY", url: url.href, machine});
   }
   return Object.freeze({pair, resume, request, openSession, close() {
