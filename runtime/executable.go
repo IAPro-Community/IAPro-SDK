@@ -32,6 +32,15 @@ const (
 // ResolveCommand finds a provider artifact and describes how it must be
 // launched. On Windows PATHEXT and common npm/user bins are considered in a
 // deterministic order; on Unix it preserves the existing PATH behavior.
+//
+// Security contract: kinds CommandCmd and CommandBatch launch through
+// cmd.exe /C, which reparses the whole command line. Arguments appended
+// after PrefixArgs are therefore NOT inert argv data on that path: shell
+// metacharacters (&, |, %VAR%, quotes) in prompts or flags can change the
+// command. Hosts must prefer executable or npm-shim artifacts and must not
+// pass untrusted arguments through a cmd/batch launcher. CommandPowerShell
+// runs with -NoProfile -NonInteractive so profile scripts cannot inject
+// code into the launch.
 func ResolveCommand(name string) (ResolvedCommand, error) {
 	return resolveCommand(name, runtime.GOOS, os.Getenv, os.Stat, exec.LookPath)
 }
@@ -62,7 +71,11 @@ func resolveCommand(name, goos string, getenv func(string) string, stat func(str
 		if err != nil || info.IsDir() {
 			continue
 		}
-		return windowsResolved(candidate, getenv, lookPath, pathext), nil
+		resolved, err := windowsResolved(candidate, getenv, lookPath, pathext)
+		if err != nil {
+			return ResolvedCommand{SearchedPaths: searched}, err
+		}
+		return resolved, nil
 	}
 	return ResolvedCommand{SearchedPaths: searched}, exec.ErrNotFound
 }
@@ -108,35 +121,83 @@ func withExtensions(path string, pathext []string) []string {
 	return append(result, path)
 }
 
-func windowsResolved(artifact string, getenv func(string) string, lookPath func(string) (string, error), _ []string) ResolvedCommand {
+func windowsResolved(artifact string, getenv func(string) string, lookPath func(string) (string, error), _ []string) (ResolvedCommand, error) {
 	ext := strings.ToLower(filepath.Ext(artifact))
 	switch ext {
 	case ".cmd":
 		if launcher, prefix, ok := resolveWindowsNPMShellShim(artifact, lookPath); ok {
-			return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: prefix, Kind: CommandCmd}
+			return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: prefix, Kind: CommandCmd}, nil
 		}
-		launcher := getenv("COMSPEC")
-		if launcher == "" {
-			launcher = "cmd.exe"
+		launcher, err := windowsCmdLauncher(getenv)
+		if err != nil {
+			return ResolvedCommand{}, err
 		}
-		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: []string{"/D", "/S", "/C", artifact}, Kind: CommandCmd}
+		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: []string{"/D", "/S", "/C", artifact}, Kind: CommandCmd}, nil
 	case ".bat":
-		launcher := getenv("COMSPEC")
-		if launcher == "" {
-			launcher = "cmd.exe"
+		launcher, err := windowsCmdLauncher(getenv)
+		if err != nil {
+			return ResolvedCommand{}, err
 		}
-		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: []string{"/D", "/S", "/C", artifact}, Kind: CommandBatch}
+		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: []string{"/D", "/S", "/C", artifact}, Kind: CommandBatch}, nil
 	case ".ps1":
 		launcher := "pwsh.exe"
-		if path, err := lookPath(launcher); err == nil {
+		if path, err := lookPath(launcher); err == nil && isWindowsLauncherName(path, "pwsh.exe") {
 			launcher = path
-		} else if path, err := lookPath("powershell.exe"); err == nil {
+		} else if path, err := lookPath("powershell.exe"); err == nil && isWindowsLauncherName(path, "powershell.exe") {
 			launcher = path
 		}
-		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: []string{"-File", artifact}, Kind: CommandPowerShell}
+		// -NoProfile prevents profile scripts from running code before the
+		// artifact; -NonInteractive prevents prompt-based hangs/injection.
+		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: launcher, PrefixArgs: []string{"-NoProfile", "-NonInteractive", "-File", artifact}, Kind: CommandPowerShell}, nil
 	default:
-		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: artifact, Kind: CommandExecutable}
+		return ResolvedCommand{ArtifactPath: artifact, LauncherPath: artifact, Kind: CommandExecutable}, nil
 	}
+}
+
+// windowsCmdLauncher returns a validated cmd.exe path. COMSPEC comes from
+// the environment and is attacker-influencable in some host setups, so it is
+// only honored when it is a Windows-absolute path whose base name is exactly
+// cmd.exe. Otherwise SystemRoot\System32\cmd.exe is used; if neither is
+// trustworthy the resolution fails closed instead of searching PATH for a
+// bare "cmd.exe" that a workspace directory could shadow.
+func windowsCmdLauncher(getenv func(string) string) (string, error) {
+	if comspec := strings.TrimSpace(getenv("COMSPEC")); comspec != "" &&
+		isWindowsAbsPath(comspec) && isWindowsLauncherName(comspec, "cmd.exe") {
+		return comspec, nil
+	}
+	// An invalid COMSPEC is ignored (never executed) and the System32
+	// fallback below is tried instead.
+	if root := strings.TrimSpace(getenv("SystemRoot")); isWindowsAbsPath(root) {
+		sep := `\`
+		if strings.Contains(root, "/") && !strings.Contains(root, `\`) {
+			sep = "/"
+		}
+		return strings.TrimRight(root, `\/`) + sep + "System32" + sep + "cmd.exe", nil
+	}
+	return "", fmt.Errorf("cannot locate a trusted cmd.exe: COMSPEC and SystemRoot are unset or invalid")
+}
+
+// isWindowsAbsPath reports whether path is absolute under Windows rules
+// (drive-letter or UNC), independent of the host OS running this code.
+func isWindowsAbsPath(path string) bool {
+	if strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
+		return len(path) > 2
+	}
+	if len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') {
+		c := path[0]
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	}
+	return false
+}
+
+// isWindowsLauncherName reports whether path's base name (under either
+// separator) equals name, case-insensitively.
+func isWindowsLauncherName(path, name string) bool {
+	base := path
+	if i := strings.LastIndexAny(base, `\/`); i >= 0 {
+		base = base[i+1:]
+	}
+	return strings.EqualFold(base, name)
 }
 
 // windowsListSeparator is the PATH/PATHEXT list separator on Windows.

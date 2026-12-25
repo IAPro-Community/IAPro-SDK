@@ -96,7 +96,9 @@ func TestResolveCommandWindowsSupportsPowerShellShim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Kind != CommandPowerShell || len(resolved.PrefixArgs) != 2 || resolved.PrefixArgs[0] != "-File" {
+	if resolved.Kind != CommandPowerShell || len(resolved.PrefixArgs) != 4 ||
+		resolved.PrefixArgs[0] != "-NoProfile" || resolved.PrefixArgs[1] != "-NonInteractive" ||
+		resolved.PrefixArgs[2] != "-File" || resolved.PrefixArgs[3] != artifact {
 		t.Fatalf("unexpected PowerShell resolution: %+v", resolved)
 	}
 }
@@ -163,5 +165,55 @@ func TestResolveCommandWindowsEmptyPathIsNotFound(t *testing.T) {
 		if _, err := resolveCommand("codex", "windows", getenv, stat, lookPath); err == nil {
 			t.Fatalf("empty PATH %q must fail, got nil error", pathValue)
 		}
+	}
+}
+
+func TestResolveCommandWindowsRejectsUntrustedComspec(t *testing.T) {
+	dir := t.TempDir()
+	artifact := filepath.Join(dir, "codex.bat")
+	if err := os.WriteFile(artifact, []byte("@echo off\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stat := func(path string) (os.FileInfo, error) { return os.Stat(path) }
+	lookPath := func(path string) (string, error) { return path, errors.New("not used") }
+	for _, comspec := range []string{
+		`C:\workspace\evil.exe`,
+		`relative\cmd.exe`,
+		`cmd.exe`,
+		`C:\Windows\System32\cmd.exe\..\evil.exe`,
+	} {
+		env := map[string]string{
+			"PATH": dir, "PATHEXT": ".BAT", "COMSPEC": comspec,
+			"SystemRoot": `C:\Windows`,
+		}
+		resolved, err := resolveCommand("codex", "windows", func(k string) string { return env[k] }, stat, lookPath)
+		if err != nil {
+			t.Fatalf("COMSPEC %q: %v", comspec, err)
+		}
+		if resolved.LauncherPath != `C:\Windows\System32\cmd.exe` {
+			t.Fatalf("COMSPEC %q: launcher = %q, want System32 fallback", comspec, resolved.LauncherPath)
+		}
+	}
+	// No trustworthy launcher at all: fail closed instead of bare cmd.exe.
+	env := map[string]string{"PATH": dir, "PATHEXT": ".BAT", "COMSPEC": `evil.exe`}
+	if _, err := resolveCommand("codex", "windows", func(k string) string { return env[k] }, stat, lookPath); err == nil {
+		t.Fatal("untrusted COMSPEC without SystemRoot must fail closed")
+	}
+}
+
+func TestLookPathRejectsRelativeTraversal(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "../../tmp/evil", "./evil", "sub/dir/evil"} {
+		if _, err := LookPath(name); err == nil {
+			t.Fatalf("LookPath(%q) must be rejected", name)
+		}
+	}
+	// An absolute path explicitly chosen by the host is honored.
+	dir := t.TempDir()
+	artifact := filepath.Join(dir, "tool")
+	if err := os.WriteFile(artifact, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LookPath(artifact); err != nil || got != artifact {
+		t.Fatalf("LookPath(absolute) = %q, %v", got, err)
 	}
 }

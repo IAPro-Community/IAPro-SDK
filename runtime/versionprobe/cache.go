@@ -51,11 +51,33 @@ type Cache struct {
 
 const maxEntries = 256
 
+// New returns a Cache using run to execute probes and now as its clock. A
+// nil now defaults to time.Now. A nil run is accepted but every Detect then
+// fails closed with an error result instead of panicking in a goroutine.
 func New(run Runner, now func() time.Time) *Cache {
+	if now == nil {
+		now = time.Now
+	}
 	return &Cache{entries: make(map[key]entry), flights: make(map[key]*flight), run: run, now: now}
 }
 
+// initLocked lazily initializes a zero-value Cache. Caller holds c.mu.
+func (c *Cache) initLocked() {
+	if c.entries == nil {
+		c.entries = make(map[key]entry)
+	}
+	if c.flights == nil {
+		c.flights = make(map[key]*flight)
+	}
+	if c.now == nil {
+		c.now = time.Now
+	}
+}
+
 func (c *Cache) Invalidate() {
+	if c == nil {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.entries)
@@ -78,6 +100,9 @@ func Normalize(binary, output string, err error) Result {
 // Detect accepts host-authorized binary, command, environment and directory.
 // Hash inputs instead of storing environment contents or credentials.
 func (c *Cache) Detect(ctx context.Context, binary string, args, env []string, dir string) Result {
+	if c == nil {
+		return Result{BinaryPath: binary, Error: "version probe cache unavailable"}
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -96,6 +121,11 @@ func (c *Cache) Detect(ctx context.Context, binary string, args, env []string, d
 	k := key{binary: binary, mod: info.ModTime().UnixNano(), size: info.Size(), input: sha256.Sum256(input)}
 	clear(input)
 	c.mu.Lock()
+	c.initLocked()
+	if c.run == nil {
+		c.mu.Unlock()
+		return Result{Installed: true, BinaryPath: binary, Version: "unknown", Error: "version probe runner unavailable"}
+	}
 	now := c.now()
 	if e, ok := c.entries[k]; ok && now.Before(e.until) {
 		c.mu.Unlock()
