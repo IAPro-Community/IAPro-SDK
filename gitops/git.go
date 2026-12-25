@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,47 @@ var ErrUnavailable = errors.New("git operation unavailable")
 // The host authorizes the directory and owns process and environment policy.
 type CommandFactory func(context.Context, string, ...string) *exec.Cmd
 
-type Client struct{ Command CommandFactory }
+type Client struct {
+	Command CommandFactory
+
+	// TrustRepoConfig disables the default repository-config hardening
+	// described on hardenedGitArgs. Leave it false unless the host has
+	// authorized this exact repository's configuration (hooks, fsmonitor,
+	// credential helpers, signing program) as trusted code. Hosts that
+	// rely on a credential helper or hooks for admitted sync/commit
+	// operations must opt in explicitly; reads never need it.
+	TrustRepoConfig bool
+}
+
+// hardenedGitArgs neutralizes repository configuration that would otherwise
+// execute code during nominally read-only Git operations in an untrusted
+// repository (fsmonitor and index hooks on status, alternate-refs command
+// on ref listing, external diff, ext:: transport, credential helpers and
+// SSH command on fetch/push, signing program on commit). Command-line -c
+// values win over repository config for these keys.
+//
+// Residual risk that -c cannot remove: filter/merge drivers named by
+// .gitattributes (filter.<name>.clean/smudge/process, merge.<name>.driver)
+// and include.path chains are resolved from repository config before -c
+// applies. Observing a fully untrusted repository is therefore still not
+// equivalent to parsing it in a sandbox; hosts should only point gitops at
+// repositories whose worktree contents they accept, and keep the host
+// environment (CommandFactory) free of GIT_* overrides they did not choose.
+func hardenedGitArgs() []string {
+	return []string{
+		"-c", "core.fsmonitor=",
+		"-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.alternateRefsCommand=",
+		"-c", "core.sshCommand=",
+		"-c", "core.gitProxy=",
+		"-c", "core.pager=cat",
+		"-c", "diff.external=",
+		"-c", "protocol.ext.allow=never",
+		"-c", "credential.helper=",
+		"-c", "commit.gpgsign=false",
+		"-c", "tag.gpgSign=false",
+	}
+}
 
 type Change struct {
 	Index        string `json:"index"`
@@ -92,6 +133,9 @@ func (c Client) runInput(ctx context.Context, dir string, timeout time.Duration,
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if !c.TrustRepoConfig {
+		args = append(hardenedGitArgs(), args...)
+	}
 	cmd := c.Command(ctx, "git", args...)
 	if cmd == nil {
 		return nil, ErrUnavailable
