@@ -38,3 +38,23 @@ func TestEnhancedPATHForHomesPrioritizesEveryHome(t *testing.T) {
 		t.Fatalf("real home must be prioritized over profile home: %q", got)
 	}
 }
+
+func TestEnhancedPATHDropsRelativeEntries(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Relative extra dir and a relative inherited PATH entry (".") must not
+	// survive into the child PATH, even though "." exists.
+	t.Setenv("PATH", "."+string(os.PathListSeparator)+"relative/bin"+string(os.PathListSeparator)+bin)
+	got := EnhancedPATHForHomes([]string{home}, "relative/extra", ".")
+	for _, part := range strings.Split(got, string(os.PathListSeparator)) {
+		if !filepath.IsAbs(part) {
+			t.Fatalf("relative PATH entry %q survived in %q", part, got)
+		}
+	}
+	if !strings.Contains(got, bin) {
+		t.Fatalf("absolute home bin missing from %q", got)
+	}
+}

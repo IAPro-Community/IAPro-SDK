@@ -12,7 +12,25 @@ import (
 	"strings"
 )
 
+// LookPath resolves a provider binary by bare name, searching PATH and
+// well-known developer directories. A name containing a path separator is
+// only accepted when it is an absolute path explicitly chosen by the host;
+// relative paths with separators (including ".." traversal) are rejected so
+// a workspace-relative artifact can never shadow the intended binary.
 func LookPath(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "." || name == ".." {
+		return "", exec.ErrNotFound
+	}
+	if strings.ContainsRune(name, os.PathSeparator) || (stdruntime.GOOS == "windows" && strings.ContainsRune(name, '/')) {
+		if !filepath.IsAbs(name) {
+			return "", exec.ErrNotFound
+		}
+		if fi, err := os.Stat(name); err == nil && !fi.IsDir() {
+			return filepath.Clean(name), nil
+		}
+		return "", exec.ErrNotFound
+	}
 	if resolved, err := ResolveCommand(name); err == nil {
 		return resolved.ArtifactPath, nil
 	}
@@ -57,7 +75,10 @@ func LookPath(name string) (string, error) {
 
 // EnhancedPATH builds a robust, prioritized and deduplicated PATH string
 // including the provider binary directory, active developer toolchains (Node/NVM, Bun, Cargo, PNPM),
-// user directories, and standard system paths.
+// user directories, and standard system paths. Only absolute directories
+// are kept: relative entries (including "." and relative extraDirs or
+// inherited PATH entries) are dropped so a child process running in an
+// untrusted workspace cannot resolve binaries relative to that workspace.
 func EnhancedPATH(extraDirs ...string) string {
 	home, _ := os.UserHomeDir()
 	return EnhancedPATHForHomes([]string{home}, extraDirs...)
@@ -117,7 +138,7 @@ func EnhancedPATHForHomes(homes []string, extraDirs ...string) string {
 	var finalDirs []string
 	for _, dir := range candidates {
 		dir = strings.TrimSpace(dir)
-		if dir == "" || seen[dir] {
+		if dir == "" || seen[dir] || !filepath.IsAbs(dir) {
 			continue
 		}
 		seen[dir] = true
