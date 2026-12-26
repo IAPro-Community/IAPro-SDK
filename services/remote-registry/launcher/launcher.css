@@ -1,24 +1,314 @@
-:root{font-family:system-ui,sans-serif;color:#17202a;background:#f6f7f9;color-scheme:light dark}
-*{box-sizing:border-box}
-body{margin:0;min-height:100dvh}
-main{max-width:42rem;margin:auto;padding:1.25rem}
-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
-section{margin-block:1rem;padding:1rem;border:1px solid #89929d;border-radius:.75rem;background:Canvas;color:CanvasText}
-h1{font-size:1.4rem}h2{font-size:1.1rem}h3{font-size:1rem}
-button{font:inherit;min-height:44px;padding:.65rem 1rem;margin:.25rem;border:1px solid #89929d;border-radius:.4rem;cursor:pointer}
-button:disabled{cursor:default;opacity:.65}
-button:focus-visible,a:focus-visible{outline:3px solid #4179cc;outline-offset:3px}
-ul{padding-inline-start:1.25rem}
-.iapro-remote-qr{max-width:100%;height:auto}
-.iapro-remote-verification-code{font-size:1.7rem;letter-spacing:.15em;font-variant-numeric:tabular-nums}
-@media(prefers-color-scheme:dark){:root{background:#15191e;color:#eee}}
-body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-input{display:block;width:100%;font:inherit;min-height:44px;margin-block:.35rem;padding:.5rem;border:1px solid #89929d;border-radius:.4rem;background:Field;color:FieldText}
-input:focus-visible{outline:3px solid #4179cc;outline-offset:3px}
-code{overflow-wrap:anywhere}
-li{overflow-wrap:anywhere}
-form{margin-block-start:1rem}
-.iapro-remote-primary{background:#1f5fbf;border-color:#1f5fbf;color:#fff;font-weight:600}
-.iapro-remote-hint{font-size:.9rem;opacity:.85}
-.iapro-remote-verification-code{display:block;margin-block:.5rem}
-.iapro-remote-scanner video{display:block;width:100%;max-height:60dvh;border-radius:.5rem;background:#000;object-fit:cover}
+/* Precision Instrument theme for the Nexus Connect mobile launcher.
+ * Same-origin assets only (CSP: img-src 'self'; style-src 'self'). */
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+  --bg: #f4f6fb;
+  --bg-glow: rgba(37, 99, 235, 0.08);
+  --surface: #ffffff;
+  --surface-2: #edf1f8;
+  --border: #d4dce8;
+  --border-strong: #b4c1d4;
+  --text: #0f172a;
+  --text-soft: #334155;
+  --muted: #5b6980;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-border: rgba(37, 99, 235, 0.3);
+  --accent-contrast: #ffffff;
+  --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  --radius: 16px;
+  --radius-sm: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #080c17;
+    --bg-glow: rgba(56, 189, 248, 0.12);
+    --surface: #0f1726;
+    --surface-2: #162033;
+    --border: #1e2d45;
+    --border-strong: #2d4160;
+    --text: #f1f5f9;
+    --text-soft: #cbd5e1;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --accent-hover: #7dd3fc;
+    --accent-soft: rgba(56, 189, 248, 0.12);
+    --accent-border: rgba(56, 189, 248, 0.34);
+    --accent-contrast: #06131f;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle at 50% -8%, var(--bg-glow), transparent 58%);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-font-smoothing: antialiased;
+}
+
+.iapro-remote-launcher {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2.5rem;
+  display: grid;
+  gap: 0.9rem;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-bottom: 0.25rem;
+}
+
+h1 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+h1::before {
+  content: "";
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 11px;
+  background: url("/assets/icon.svg") center / contain no-repeat;
+  box-shadow: var(--shadow);
+}
+
+h2 {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+p[role="status"] {
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 500;
+  box-shadow: var(--shadow);
+}
+
+.iapro-remote-hint {
+  padding: 0.7rem 0.9rem;
+  border: 1px dashed var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text-soft);
+  font-size: 0.85rem;
+}
+
+section {
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.iapro-remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.iapro-remote-actions > button {
+  flex: 1 1 auto;
+}
+
+button {
+  appearance: none;
+  font: inherit;
+  font-size: 0.93rem;
+  font-weight: 600;
+  min-height: 46px;
+  padding: 0.65rem 1.05rem;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease, opacity 140ms ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.iapro-remote-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: 0 2px 12px var(--accent-soft);
+}
+
+.iapro-remote-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+}
+
+li {
+  overflow-wrap: anywhere;
+}
+
+.iapro-remote-machine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.iapro-remote-machine[data-selected="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+form {
+  margin: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+
+input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  min-height: 46px;
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+
+code {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84em;
+  overflow-wrap: anywhere;
+}
+
+.iapro-remote-qr {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  padding: 0.5rem;
+}
+
+.iapro-remote-verification-code {
+  display: block;
+  margin: 0.4rem 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.iapro-remote-scanner {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.iapro-remote-scanner video {
+  display: block;
+  width: 100%;
+  max-height: 60dvh;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #000000;
+  object-fit: cover;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .iapro-remote-machine {
+    transition: none;
+  }
+}
