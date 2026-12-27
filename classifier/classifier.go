@@ -223,8 +223,8 @@ func extractRetryDurationAt(s string, now time.Time) time.Duration {
 		{retryHoursRegex, time.Hour},
 	} {
 		if m := unit.pattern.FindStringSubmatch(s); len(m) > 1 {
-			val, err := strconv.ParseUint(m[1], 10, 64)
-			if err != nil || val == 0 || val > uint64(math.MaxInt64/int64(unit.scale)) {
+			val, err := strconv.ParseInt(m[1], 10, 64)
+			if err != nil || val <= 0 || val > math.MaxInt64/int64(unit.scale) {
 				return 0
 			}
 			return time.Duration(val) * unit.scale
