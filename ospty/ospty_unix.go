@@ -67,12 +67,14 @@ func (s *unixSession) Resize(cols, rows uint16) error {
 	return pty.Setsize(s.ptmx, &pty.Winsize{Rows: rows, Cols: cols})
 }
 
-// KillTree sends two passes of SIGKILL to the process group leader and its
-// process group so children spawned during the first pass are terminated.
+// KillTree sends two passes of SIGKILL to the process group leader, its
+// process group, and every process in its session or descendant tree so
+// background jobs forked during the first pass are terminated.
 func (s *unixSession) KillTree() error {
 	if s.pid <= 0 {
 		return nil
 	}
+	self := os.Getpid()
 	var lastErr error
 	for pass := 0; pass < 2; pass++ {
 		if err := syscall.Kill(-s.pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
@@ -80,6 +82,13 @@ func (s *unixSession) KillTree() error {
 		}
 		if err := syscall.Kill(s.pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
 			lastErr = err
+		}
+		for _, pid := range relatedProcesses(s.pid) {
+			if pid > 1 && pid != self {
+				if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+					lastErr = err
+				}
+			}
 		}
 	}
 	return lastErr
