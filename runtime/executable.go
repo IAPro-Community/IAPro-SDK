@@ -156,18 +156,19 @@ func windowsResolved(artifact string, getenv func(string) string, lookPath func(
 
 // windowsCmdLauncher returns a validated cmd.exe path. COMSPEC comes from
 // the environment and is attacker-influencable in some host setups, so it is
-// only honored when it is a Windows-absolute path whose base name is exactly
-// cmd.exe. Otherwise SystemRoot\System32\cmd.exe is used; if neither is
-// trustworthy the resolution fails closed instead of searching PATH for a
-// bare "cmd.exe" that a workspace directory could shadow.
+// only honored when it is a local drive-letter Windows-absolute path whose
+// base name is exactly cmd.exe (never a UNC network share). Otherwise
+// SystemRoot\System32\cmd.exe is used; if neither is trustworthy the
+// resolution fails closed instead of searching PATH for a bare "cmd.exe"
+// that a workspace directory could shadow.
 func windowsCmdLauncher(getenv func(string) string) (string, error) {
 	if comspec := strings.TrimSpace(getenv("COMSPEC")); comspec != "" &&
-		isWindowsAbsPath(comspec) && isWindowsLauncherName(comspec, "cmd.exe") {
+		isWindowsLocalDrivePath(comspec) && isWindowsLauncherName(comspec, "cmd.exe") {
 		return comspec, nil
 	}
 	// An invalid COMSPEC is ignored (never executed) and the System32
 	// fallback below is tried instead.
-	if root := strings.TrimSpace(getenv("SystemRoot")); isWindowsAbsPath(root) {
+	if root := strings.TrimSpace(getenv("SystemRoot")); isWindowsLocalDrivePath(root) {
 		sep := `\`
 		if strings.Contains(root, "/") && !strings.Contains(root, `\`) {
 			sep = "/"
@@ -177,11 +178,12 @@ func windowsCmdLauncher(getenv func(string) string) (string, error) {
 	return "", fmt.Errorf("cannot locate a trusted cmd.exe: COMSPEC and SystemRoot are unset or invalid")
 }
 
-// isWindowsAbsPath reports whether path is absolute under Windows rules
-// (drive-letter or UNC), independent of the host OS running this code.
-func isWindowsAbsPath(path string) bool {
+// isWindowsLocalDrivePath reports whether path is an absolute Windows path on
+// a local drive letter (excluding UNC network shares such as \\host\share or
+// //host/share), independent of the host OS running this code.
+func isWindowsLocalDrivePath(path string) bool {
 	if strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//") {
-		return len(path) > 2
+		return false
 	}
 	if len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') {
 		c := path[0]
