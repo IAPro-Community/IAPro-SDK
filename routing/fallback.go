@@ -50,6 +50,7 @@ type SwitchRequest struct {
 	OwnerID            string
 	RunID              string
 	Source             model.AccountScope
+	RequestedModel     string
 	AllowSwitch        bool
 	AllowOtherProvider bool
 	AllowPaid          bool
@@ -70,8 +71,12 @@ func SelectFallback(req SwitchRequest, candidates []Account) (Account, error) {
 	if !req.BeforeDispatch && (!req.Reconciled || !req.NoOutput || !req.NoSideEffects) {
 		return Account{}, ErrUnsafeSwitch
 	}
+	requestedModel := strings.TrimSpace(req.RequestedModel)
 	for _, c := range candidates {
 		if c.OwnerID != req.OwnerID || !c.Scope.Verifiable() || !c.Authorized || !c.TermsPermit || !c.ModelCompatible || !c.GroupMapped || strings.TrimSpace(c.Model) == "" {
+			continue
+		}
+		if requestedModel != "" && strings.TrimSpace(c.Model) != requestedModel {
 			continue
 		}
 		if c.Scope.ProviderID == req.Source.ProviderID && (c.Scope.AccountID == req.Source.AccountID || c.Scope.ProfileID == req.Source.ProfileID) {

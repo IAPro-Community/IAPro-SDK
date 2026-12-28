@@ -44,7 +44,7 @@ var opencodeSpec = Spec{
 	// remains unsupported until Agent Projection can materialize and verify a
 	// permission-scoped review agent.
 	ReviewMode:    nil,
-	Quota:         QuotaLiveHTTP,
+	Quota:         QuotaUnsupported,
 	KnownVersions: []string{"1.18.30"},
 	ModelGroups: []ModelGroupSpec{
 		{

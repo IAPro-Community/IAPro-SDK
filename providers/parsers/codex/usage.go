@@ -75,15 +75,11 @@ func ParseUsage(raw []byte, scope model.AccountScope, expectedExternalID string,
 	// Derived from the provider spec instead of a second hard-coded table:
 	// the group key names the quota pool the windows belong to.
 	group, _ := spec.MustGet("codex").DefaultModelGroup()
-	for _, item := range []struct {
-		window *rateWindow
-		kind   string
-	}{{bucket.Primary, "5h"}, {bucket.Secondary, "weekly"}} {
-		w := item.window
+	for _, w := range []*rateWindow{bucket.Primary, bucket.Secondary} {
 		if w == nil {
 			continue
 		}
-		kind := item.kind
+		kind := "unknown"
 		if w.WindowDurationMins != nil {
 			switch *w.WindowDurationMins {
 			case 300:
@@ -108,13 +104,20 @@ func ParseUsage(raw []byte, scope model.AccountScope, expectedExternalID string,
 		}
 		snap.Windows = append(snap.Windows, window)
 	}
+	hasMeasured := false
+	for _, w := range snap.Windows {
+		if w.RemainingPercent != nil {
+			hasMeasured = true
+			break
+		}
+	}
 	switch {
 	case resp.OrdinaryUsageAllowed != nil && !*resp.OrdinaryUsageAllowed,
 		bucket.SpendControlReached != nil && *bucket.SpendControlReached,
 		bucket.RateLimitReachedType != nil && strings.TrimSpace(*bucket.RateLimitReachedType) != "":
 		snap.Status = model.UsageRateLimited
 		snap.Error = "provider blocked ordinary usage or spend"
-	case len(snap.Windows) == 0:
+	case len(snap.Windows) == 0 || !hasMeasured:
 		snap.Status = model.UsageUnknown
 		snap.Confidence = model.UsageConfidenceUnknown
 	}

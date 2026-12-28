@@ -87,7 +87,7 @@ func CheckLoginStatusWithOptions(ctx context.Context, launch Launch, opts proces
 	if strings.Contains(output, "not logged in") || strings.Contains(output, "logged out") {
 		return false, nil
 	}
-	if err == nil && strings.Contains(output, "logged in") {
+	if err == nil && (strings.Contains(output, "logged in") || strings.Contains(output, "api key configured")) {
 		return true, nil
 	}
 	return false, ErrProcess

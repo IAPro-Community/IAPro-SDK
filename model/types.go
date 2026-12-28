@@ -81,7 +81,7 @@ const (
 	SourceNone           UsageSource = "NONE"
 )
 
-// UsageConfidence describes how strongly Nexus can support an observation.
+// UsageConfidence describes how strongly the host can support an observation.
 type UsageConfidence string
 
 const (

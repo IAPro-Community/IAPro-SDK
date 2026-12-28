@@ -153,12 +153,12 @@ func BottleneckScore(qv *QuotaView) (float64, string, float64) {
 	_, bottleneckKind := qv.Bottleneck()
 	total, groups := qv.TotalGroupRemaining()
 	if groups == 0 {
-		return 50.0, "", 50.0
+		return 0, "", 0
 	}
 	avgRemaining := total / float64(groups)
 	effective, ok := qv.EffectiveCapacityScore()
 	if !ok {
-		return 50.0, bottleneckKind, avgRemaining
+		return 0, bottleneckKind, avgRemaining
 	}
 	return effective, bottleneckKind, avgRemaining
 }

@@ -78,13 +78,13 @@ func EvaluateEligibility(in EligibilityInput) Eligibility {
 		return out
 	case strings.ToLower(string(model.HealthUnavailable)), "unavailable", "unhealthy":
 		out.Reason = ReasonUnavailable
-		out.Message = "Provedor indisponível"
+		out.Message = "Provider unavailable"
 		return out
 	}
 
 	if in.InCooldown {
 		out.Reason = ReasonCooldown
-		out.Message = "Conta em cooldown de rate limit"
+		out.Message = "Account is in rate-limit cooldown"
 		return out
 	}
 
@@ -92,7 +92,7 @@ func EvaluateEligibility(in EligibilityInput) Eligibility {
 	if status == string(model.UsageRateLimited) || in.View.AvailReasons.RateLimited {
 		out.Reason = ReasonRateLimited
 		out.Confidence = "RATE_LIMITED"
-		out.Message = "Conta rate-limited"
+		out.Message = "Account is rate-limited"
 		return out
 	}
 
@@ -110,15 +110,7 @@ func EvaluateEligibility(in EligibilityInput) Eligibility {
 		if status == string(model.UsageUnknown) || in.View.AvailReasons.UnknownQuota {
 			out.Reason = ReasonUnknownQuota
 			out.Confidence = "UNKNOWN"
-			out.Message = "Quota UNKNOWN — inelegível para alocação automática"
-			if in.ExplicitSelection {
-				// Still reject when Available=false; explicit only relaxes
-				// UNKNOWN-but-available accounts.
-				if in.View.Available {
-					out.Eligible = true
-					out.Message = "Quota não aferida; seleção explícita permitida"
-				}
-			}
+			out.Message = "Quota UNKNOWN — ineligible for automatic allocation"
 			return out
 		}
 		out.Reason = ReasonExhausted
@@ -129,17 +121,17 @@ func EvaluateEligibility(in EligibilityInput) Eligibility {
 	if status == string(model.UsageUnknown) || in.View.AvailReasons.UnknownQuota {
 		out.Reason = ReasonUnknownQuota
 		out.Confidence = "UNKNOWN"
-		out.Message = "Quota UNKNOWN — inelegível para alocação automática"
+		out.Message = "Quota UNKNOWN — ineligible for automatic allocation"
 		if in.ExplicitSelection {
 			out.Eligible = true
-			out.Message = "Quota não aferida; seleção explícita permitida"
+			out.Message = "Quota unmeasured; explicit selection allowed"
 		}
 		return out
 	}
 	if status == string(model.UsageUnsupported) {
 		out.Reason = ReasonUnsupportedQuota
 		out.Confidence = "UNSUPPORTED"
-		out.Message = "Quota não suportada pelo provedor"
+		out.Message = "Quota not supported by provider"
 		if in.ExplicitSelection {
 			out.Eligible = true
 		}

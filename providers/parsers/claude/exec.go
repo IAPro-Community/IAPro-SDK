@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 
+	"github.com/IAPro-Community/IAPro-SDK/classifier"
 	"github.com/IAPro-Community/IAPro-SDK/model"
 	"github.com/IAPro-Community/IAPro-SDK/providers"
 	"github.com/IAPro-Community/IAPro-SDK/providers/jsonl"
@@ -90,6 +91,7 @@ func (d *ExecDecoder) consume(line []byte) error {
 			return ErrInvalidEvent
 		}
 		if e.Error != "" {
+			d.result.Failure = classifyTurnFailure(e.Error, "Claude Code reported an incomplete turn")
 			return ErrIncompleteTurn
 		}
 		id, hash := sha256.Sum256([]byte(e.UUID)), sha256.Sum256(line)
@@ -111,7 +113,11 @@ func (d *ExecDecoder) consume(line []byte) error {
 		if d.result.SessionID == "" || e.SessionID != d.result.SessionID ||
 			e.Subtype != "success" || e.IsError == nil || *e.IsError || e.QueuedTurns != 0 ||
 			(len(e.DeferredToolUse) != 0 && string(e.DeferredToolUse) != "null") {
-			d.result.Failure = model.Failure{Kind: model.FailureUnknown, Message: "Claude Code reported an incomplete turn"}
+			diag := e.Error
+			if diag == "" {
+				diag = e.Result
+			}
+			d.result.Failure = classifyTurnFailure(diag, "Claude Code reported an incomplete turn")
 			return ErrIncompleteTurn
 		}
 		// Only a successful fresh single-shot result can establish whole-tree
@@ -127,6 +133,17 @@ func (d *ExecDecoder) consume(line []byte) error {
 		d.completed = true
 	}
 	return nil
+}
+
+func classifyTurnFailure(diag, fallbackMsg string) model.Failure {
+	if diag != "" {
+		f := classifier.ClassifyMessage(diag)
+		if f.Kind != model.FailureUnknown {
+			f.Message = fallbackMsg
+			return f
+		}
+	}
+	return model.Failure{Kind: model.FailureUnknown, Message: fallbackMsg}
 }
 
 func (d *ExecDecoder) emitText(text string) error {
