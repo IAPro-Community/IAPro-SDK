@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.1.0-rc.1 (candidate — 2026-12-28)
+
+### Security & Boundaries
+- `runtime/executable.go`: reject UNC network paths (`\\...`, `//...`) when validating `COMSPEC` / `SystemRoot`.
+- `gitops`: add hardened `RevParse`, `MergeBase`, `DiffNames`, `ShowFile`, `WorktreeAddDetached`, `WorktreeRemoveForce`, and `WorktreePrune` helpers (all routed through `hardenedGitArgs()`).
+- `services/remote-registry`: remove live production Nexus `wrangler.toml`, `nexus-connect.json`, and `build-production.mjs`; neutralize template/test origins; isolate `test/native-host` behind `//go:build remoteconnect_native_host`.
+- Remove orphaned `.github/workflows/workspace-chat-candidate.yml`.
+- Add `architecture/dependencies_test.go` enforcing zero product imports and zero live deployment IDs.
+
+### Contracts & Fixes
+- `routing`: add `RequestedModel` strict model-lock check to `SwitchRequest` / `SelectFallback`.
+- `providers/parsers/claude`: classify stdout JSONL errors (`e.Error` / `e.Result`) with `classifier.ClassifyMessage`.
+- `providers/parsers/codex`: map missing `windowDurationMins` to `"unknown"` instead of fabricating `"5h"`/`"weekly"`; downgrade `UsageLive` without measured percentages to `UsageUnknown`.
+- `providers/codex`: recognize `"API key configured"` in `CheckLoginStatusWithOptions`.
+- `providers/spec`: set OpenCode `Quota` to `UNSUPPORTED`; include `CODEX_SQLITE_HOME` in Codex `EnvKeys`.
+- `quota`: stop returning synthetic `50.0` from `BottleneckScore` when no groups are measured; remove dead branch and normalize English messages in `eligibility.go`.
+- `hud` / `schemas` / `ui/react`: add `schemas/hud-cost-v1.json` and align `HUDCostSummary` across Go and TypeScript; add `currency` prop to `CostPanel` and `scopeLabels` (plus `read`/`approve_only`/`full`) to `RemoteMobileLauncher`.
+- `remoteconnect`: add `ValidateEndpointURL` (supporting explicitly allowlisted HTTPS origins alongside Quick Tunnels) and shared `NewSessionOpenOperation`.
+
+### New Shared Packages
+- `cooldown`: pure cooldown precedence engine (`ResetAt > RetryAfter > Heuristic`) with host `Store` port.
+- `skillscan`: pure, symlink-safe bounded `SKILL.md` scanner and YAML-subset frontmatter parser.
+- `ospty`: thin cross-platform OS PTY/ConPTY primitive (Unix 2-pass `KillTree`, Windows `CREATE_SUSPENDED` dynamic-size Job Object).
+
+### Removals & Governance
+- Remove unused 0-consumer packages: `maestro`, `providers/gemini`, `providers/parsers/gemini` (keeping `model.ProviderGemini` and `providers/spec/gemini.go` for compatibility).
+- Update `NOTICE` and `ui/react/NOTICE` to document Apache-2.0/MIT provenance and all third-party licenses.
+- Prepare `@iapro/sdk-react` for GitHub Packages publishing (remove `"private": true`, add `publishConfig`).
+- Add Go `1.26.x` to CI `compatibility` matrix and root `Makefile`.
+
 ## Unreleased — notifications at the fixed Connect address
 
 - The phone launcher can subscribe to notifications of each paired machine. The subscription goes to the machine through the admitted channel (`push.state`, `push.subscribe`, `push.unsubscribe`), so it survives a new tunnel address and the registry learns nothing about it.

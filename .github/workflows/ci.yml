@@ -31,12 +31,16 @@ jobs:
           gofmt -d .
           test -z "$unformatted"
   compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.25.x', '1.26.x']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25.x'
+          go-version: ${{ matrix.go }}
           cache: false
       - run: go vet ./...
       - run: go test ./... -count=1
