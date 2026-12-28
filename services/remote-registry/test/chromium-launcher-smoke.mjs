@@ -99,7 +99,7 @@ try {
   const cert=await readFile(join(temp,"cert.pem"));
   const spki=createHash("sha256").update(new X509Certificate(cert).publicKey.export({type:"spki",format:"der"})).digest("base64");
   const binary=join(temp,"native-host");
-  execFileSync("go",["build","-buildvcs=false","-o",binary,"./services/remote-registry/test/native-host"],
+  execFileSync("go",["build","-tags","remoteconnect_native_host","-buildvcs=false","-o",binary,"./services/remote-registry/test/native-host"],
     {cwd:join(here,"../../.."),stdio:"inherit"});
   nativeHost=spawn(binary,[join(temp,"cert.pem"),join(temp,"key.pem")],{stdio:["pipe","pipe","inherit"]});
   const events=createInterface({input:nativeHost.stdout,crlfDelay:Infinity});

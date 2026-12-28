@@ -1,3 +1,5 @@
+//go:build remoteconnect_native_host
+
 // Test-only native host for real browser interoperability. Do not distribute.
 // All keys are synthetic; local approval is controlled by a private test pipe.
 package main

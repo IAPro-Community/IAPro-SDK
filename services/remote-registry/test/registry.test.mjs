@@ -28,7 +28,7 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
   try {
     db.exec(readFileSync(new URL("../migrations/0001_registry.sql", import.meta.url), "utf8"));
     const env = {
-      APP_ORIGIN: "https://connect.nexus.iapro.club",
+      APP_ORIGIN: "https://connect.example.com",
       LIMITER: {limit: async () => ({success: true})},
       DB: {
         prepare(sql) {
@@ -168,7 +168,7 @@ test("registry publish, resolve, rotate, reject replay and revoke", async () => 
 
 test("launcher assets are served with enforced headers and never shadow the registry",async()=>{
   const asked=[];
-  const env={APP_ORIGIN:"https://connect.nexus.iapro.club",LIMITER:{limit:async()=>({success:true})},
+  const env={APP_ORIGIN:"https://connect.example.com",LIMITER:{limit:async()=>({success:true})},
     ASSETS:{fetch:async request=>{
       const {pathname}=new URL(request.url);
       asked.push(pathname);
