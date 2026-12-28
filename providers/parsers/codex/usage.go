@@ -86,8 +86,14 @@ func ParseUsage(raw []byte, scope model.AccountScope, expectedExternalID string,
 				kind = "5h"
 			case 10080:
 				kind = "weekly"
+			case 1440:
+				kind = "daily"
+			case 43200:
+				kind = "monthly"
 			default:
-				kind = fmt.Sprintf("minutes_%d", *w.WindowDurationMins)
+				if *w.WindowDurationMins > 0 {
+					kind = fmt.Sprintf("window_%dm", *w.WindowDurationMins)
+				}
 			}
 		}
 		window := model.UsageWindow{Kind: kind, Group: group}

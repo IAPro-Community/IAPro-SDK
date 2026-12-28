@@ -70,44 +70,14 @@ type Candidate struct {
 }
 
 // ParseFrontmatter extracts a flat YAML-subset frontmatter block bounded by
-// leading "---" lines and returns (metadata, body, error).
+// leading "---" lines and returns (metadata, body, error). Files without a
+// leading frontmatter block return an empty metadata map and full body.
 func ParseFrontmatter(data []byte) (map[string]string, string, error) {
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
-	if !strings.HasPrefix(text, "---\n") {
-		return map[string]string{}, text, nil
+	meta, body, err := ParseFrontmatterStrict(data)
+	if errors.Is(err, ErrNoFrontmatter) {
+		return map[string]string{}, body, nil
 	}
-	rest := text[4:]
-	idx := strings.Index(rest, "\n---\n")
-	endLen := 5
-	if idx < 0 {
-		if strings.HasSuffix(rest, "\n---") {
-			idx = len(rest) - 4
-			endLen = 4
-		} else {
-			return nil, "", ErrFrontmatter
-		}
-	}
-	header := rest[:idx]
-	body := rest[idx+endLen:]
-	meta := make(map[string]string)
-	for _, rawLine := range strings.Split(header, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, val, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		val = strings.TrimSpace(val)
-		if key == "" {
-			continue
-		}
-		val = strings.Trim(val, `"'`)
-		meta[key] = val
-	}
-	return meta, body, nil
+	return meta, body, err
 }
 
 // ScanDir walks root safely and returns sorted SKILL.md candidates.

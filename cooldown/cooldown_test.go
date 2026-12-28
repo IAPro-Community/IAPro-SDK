@@ -86,3 +86,16 @@ func TestMemoryStoreLifecycle(t *testing.T) {
 		t.Fatal("expected deleted entry to be absent")
 	}
 }
+
+func TestEffectiveDeadlineExpiredResetAtDoesNotFallBackToHeuristic(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	past := now.Add(-5 * time.Minute)
+	retryHint := 10 * time.Minute
+	retry, reset, src, hasSignal := EffectiveDeadline(FailureSignal{
+		ResetAt:    &past,
+		RetryAfter: &retryHint,
+	}, now)
+	if !hasSignal || src != SourceResetAt || retry != 0 || !reset.Equal(past) {
+		t.Fatalf("expired ResetAt must win without inventing cooldown: (%v, %v, %s, %v)", retry, reset, src, hasSignal)
+	}
+}

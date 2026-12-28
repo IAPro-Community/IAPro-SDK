@@ -75,6 +75,36 @@ func IsActive(entry Entry, now time.Time) bool {
 	return !entry.Until.IsZero() && now.Before(entry.Until)
 }
 
+// EffectiveDeadline resolves the authoritative cooldown deadline for a failure
+// signal according to strict precedence: valid ResetAt (absolute) > positive
+// RetryAfter > heuristic. An expired absolute ResetAt still keeps ResetAt
+// precedence (retryAfter=0, hasSignal=true) so callers do not fall through to
+// RetryAfter or invent a fresh heuristic cooldown.
+func EffectiveDeadline(sig FailureSignal, now time.Time) (retryAfter time.Duration, resetAt time.Time, source Source, hasSignal bool) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	if sig.ResetAt != nil && !sig.ResetAt.IsZero() {
+		reset := sig.ResetAt.UTC()
+		retry := reset.Sub(now)
+		if retry < 0 {
+			retry = 0
+		}
+		return retry, reset, SourceResetAt, true
+	}
+	if sig.RetryAfter != nil && *sig.RetryAfter > 0 {
+		retry := *sig.RetryAfter
+		return retry, now.Add(retry), SourceRetryAfter, true
+	}
+	dur := sig.HeuristicDuration
+	if dur <= 0 {
+		dur = DefaultHeuristicDuration
+	}
+	return dur, now.Add(dur), SourceHeuristic, false
+}
+
 // Decide evaluates whether incoming should replace existing according to the
 // strict precedence rule: ResetAt > RetryAfter > Heuristic.
 // A heuristic signal never shortens an active authoritative cooldown.
@@ -84,10 +114,7 @@ func Decide(existing *Entry, incoming FailureSignal, now time.Time) (Entry, bool
 	} else {
 		now = now.UTC()
 	}
-	until, src, ok := computeDeadline(incoming, now)
-	if !ok {
-		return Entry{}, false
-	}
+	_, until, src, _ := EffectiveDeadline(incoming, now)
 	candidate := Entry{
 		Scope:     incoming.Scope,
 		Reason:    incoming.Reason,
@@ -117,20 +144,6 @@ func Decide(existing *Entry, incoming FailureSignal, now time.Time) (Entry, bool
 		return candidate, true
 	}
 	return *existing, false
-}
-
-func computeDeadline(sig FailureSignal, now time.Time) (time.Time, Source, bool) {
-	if sig.ResetAt != nil && sig.ResetAt.After(now) {
-		return sig.ResetAt.UTC(), SourceResetAt, true
-	}
-	if sig.RetryAfter != nil && *sig.RetryAfter > 0 {
-		return now.Add(*sig.RetryAfter), SourceRetryAfter, true
-	}
-	dur := sig.HeuristicDuration
-	if dur <= 0 {
-		dur = DefaultHeuristicDuration
-	}
-	return now.Add(dur), SourceHeuristic, true
 }
 
 // MemoryStore is a concurrency-safe in-memory Store for tests and single-run hosts.

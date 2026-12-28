@@ -27,4 +27,21 @@ func TestParseUsage(t *testing.T) {
 	if _, err := ParseUsage(raw, scope, "external", now); err == nil {
 		t.Fatal("unrelated quota pool accepted")
 	}
+
+	// Canonical duration vocabulary: 1440 -> daily, 43200 -> monthly, 60 -> window_60m, nil -> unknown.
+	cases := []struct {
+		body string
+		want string
+	}{
+		{`{"accountId":"external","rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":1440}}}`, "daily"},
+		{`{"accountId":"external","rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":43200}}}`, "monthly"},
+		{`{"accountId":"external","rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":60}}}`, "window_60m"},
+		{`{"accountId":"external","rateLimits":{"primary":{"usedPercent":10}}}`, "unknown"},
+	}
+	for _, tc := range cases {
+		got, err := ParseUsage([]byte(tc.body), scope, "external", now)
+		if err != nil || len(got.Windows) != 1 || got.Windows[0].Kind != tc.want {
+			t.Fatalf("body=%s got (%+v, %v), want kind %q", tc.body, got.Windows, err, tc.want)
+		}
+	}
 }
