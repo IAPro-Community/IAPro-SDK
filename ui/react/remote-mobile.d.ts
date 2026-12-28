@@ -22,4 +22,4 @@ export interface MobileLauncherController {
   cancel():void;
   dispose():void;
 }
-export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;copy?:Record<string,string>;standalone?:boolean;installForNotifications?:boolean}):ReactElement;
+export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;copy?:Record<string,string>;scopeLabels?:Record<string,string>;standalone?:boolean;installForNotifications?:boolean}):ReactElement;

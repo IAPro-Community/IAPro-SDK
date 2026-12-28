@@ -102,6 +102,8 @@ type HUDCostSummary struct {
 	Evidence                string             `json:"evidence"`
 	TokenEvidence           string             `json:"token_evidence"`
 	KnownMicroUSD           int64              `json:"known_microusd"`
+	KnownObservationCount   int64              `json:"known_observation_count,omitempty"`
+	EstimatedMicroUSD       *int64             `json:"estimated_microusd,omitempty"`
 	UnknownObservationCount int64              `json:"unknown_observation_count"`
 	BudgetLevel             string             `json:"budget_level"`
 	ByKind                  []HUDCostKindTotal `json:"by_kind"`

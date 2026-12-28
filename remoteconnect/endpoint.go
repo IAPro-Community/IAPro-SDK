@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -60,6 +61,40 @@ func ValidateQuickTunnelURL(raw string) error {
 		return ErrEndpoint
 	}
 	return nil
+}
+
+// ValidateEndpointURL accepts either a canonical Quick Tunnel HTTPS origin or
+// an exact host-configured HTTPS origin from allowedOrigins (for example, a
+// product's named tunnel or direct VPS endpoint). Non-HTTPS schemes, paths,
+// query strings, fragments, userinfo, and unlisted hosts are rejected.
+func ValidateEndpointURL(raw string, allowedOrigins ...string) error {
+	if ValidateQuickTunnelURL(raw) == nil {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil ||
+		u.Opaque != "" || u.RawPath != "" || u.Path != "" ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		u.Host == "" || raw != "https://"+u.Host {
+		return ErrEndpoint
+	}
+	canonical := "https://" + strings.ToLower(u.Host)
+	for _, allowed := range allowedOrigins {
+		allowed = strings.TrimSpace(allowed)
+		if allowed == "" {
+			continue
+		}
+		au, aerr := url.Parse(allowed)
+		if aerr != nil || au.Scheme != "https" || au.User != nil ||
+			au.Path != "" || au.RawQuery != "" || au.Fragment != "" ||
+			au.Host == "" || allowed != "https://"+au.Host {
+			continue
+		}
+		if canonical == "https://"+strings.ToLower(au.Host) {
+			return nil
+		}
+	}
+	return ErrEndpoint
 }
 
 // canonical returns the versioned ASCII signing input. Fields cannot contain

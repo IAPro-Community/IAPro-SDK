@@ -66,9 +66,10 @@ function Machine({machine,controller,text,forgettable,notifications}) {
 // One task per screen: confirm an offer, compare the code, wait, or choose a
 // machine. The controller owns the credential lifecycle and never passes
 // secrets to React.
-export function RemoteMobileLauncher({controller,productName,copy={},standalone=false,installForNotifications=false}) {
+export function RemoteMobileLauncher({controller,productName,copy={},scopeLabels={},standalone=false,installForNotifications=false}) {
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,serverSnapshot);
   const text={...defaultCopy,...copy};
+  const scopeText=scope=>scopeLabels[scope]??text["scope."+scope]??scope;
   const admitted=state.status==="ADMITTED";
   const comparing=state.status==="AWAITING_APPROVAL"&&state.code;
   const idle=!state.pending&&!admitted&&!state.offer;
@@ -80,7 +81,7 @@ export function RemoteMobileLauncher({controller,productName,copy={},standalone=
   if(state.offer) screen=h("section",{className:"iapro-remote-task","aria-label":text.confirmTitle},
     h("h2",null,text.confirmTitle),
     h("dl",null,
-      h("dt",null,text.access),h("dd",null,text["scope."+state.offer.scope]??state.offer.scope),
+      h("dt",null,text.access),h("dd",null,scopeText(state.offer.scope)),
       h("dt",null,text.fingerprint),h("dd",null,h("code",null,state.offer.hostID.slice(0,16)))),
     h("div",{className:"iapro-remote-actions"},
       button(text.cancel,()=>controller.cancel()),
