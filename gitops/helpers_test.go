@@ -33,9 +33,10 @@ func TestGitopsExtendedHelpersAndHardening(t *testing.T) {
 	run(repo, "commit", "-m", "init")
 	base := run(repo, "rev-parse", "HEAD")
 
-	// Plant hostile fsmonitor config; hardened client must not execute it.
+	// Plant hostile fsmonitor and external diff configs; hardened client must not execute them.
 	marker := filepath.Join(t.TempDir(), "fsmonitor-ran")
 	run(repo, "config", "core.fsmonitor", "sh -c 'echo x > "+marker+"'")
+	run(repo, "config", "diff.external", "sh -c 'echo diff > "+marker+"'")
 
 	client := Client{Command: exec.CommandContext}
 	gotHead, err := client.RevParse(ctx, repo, "--verify", "HEAD")

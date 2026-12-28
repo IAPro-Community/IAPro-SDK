@@ -45,8 +45,8 @@ func (c Client) MergeBase(ctx context.Context, dir, a, b string) (string, error)
 // DiffNames executes `git diff --name-only -z` through the hardened client and
 // returns the changed paths without NUL framing ambiguity.
 func (c Client) DiffNames(ctx context.Context, dir string, args ...string) ([]string, error) {
-	cmdArgs := make([]string, 0, len(args)+4)
-	cmdArgs = append(cmdArgs, "--no-optional-locks", "diff", "--name-only", "-z")
+	cmdArgs := make([]string, 0, len(args)+6)
+	cmdArgs = append(cmdArgs, "--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z")
 	cmdArgs = append(cmdArgs, args...)
 	out, err := c.read(ctx, dir, cmdArgs...)
 	if err != nil {
