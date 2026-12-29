@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 )
 
 const (
@@ -17,6 +18,9 @@ const (
 )
 
 var (
+	// ErrUnavailable identifies a PTY allocation failure before process creation.
+	// Hosts may choose a fallback only when errors.Is reports this sentinel.
+	ErrUnavailable    = errors.New("ospty: pseudo-terminal unavailable")
 	ErrInvalidCommand = errors.New("ospty: executable path must be non-empty")
 	ErrClosed         = errors.New("ospty: session closed")
 )
@@ -40,6 +44,13 @@ func (o Options) normalizedSize() (cols, rows uint16) {
 		rows = defaultRows
 	}
 	return cols, rows
+}
+
+// Signaler is an optional Session capability. Unix sends a signal to the
+// initial process group. ConPTY translates os.Interrupt into a Ctrl+C input
+// byte. Unsupported signals return errors.ErrUnsupported.
+type Signaler interface {
+	Signal(os.Signal) error
 }
 
 // Session represents a live OS PTY/ConPTY subprocess.

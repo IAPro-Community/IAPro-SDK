@@ -26,7 +26,6 @@ const (
 	// Win32 ABI: JOBOBJECT_EXTENDED_LIMIT_INFORMATION is 112 bytes on 32-bit
 	// and 144 bytes on 64-bit.
 	jobExtendedLimitSize = 112 + 8*(unsafe.Sizeof(uintptr(0))-4)
-	stillActive          = 259
 )
 
 var (
@@ -82,7 +81,15 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 			return nil, err
 		}
 	}
+	for _, proc := range []*syscall.LazyProc{procCreatePseudoConsole, procResizePseudoConsole, procClosePseudoConsole} {
+		if err := proc.Find(); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+	}
 	cols, rows := opts.normalizedSize()
+	if cols > 32767 || rows > 32767 {
+		return nil, syscall.EINVAL
+	}
 	var inRead, inWrite, outRead, outWrite syscall.Handle
 	if err := syscall.CreatePipe(&inRead, &inWrite, nil, 0); err != nil {
 		return nil, err
@@ -96,12 +103,12 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 	size := coord{X: int16(cols), Y: int16(rows)}
 	szVal := uintptr(uint16(size.X)) | uintptr(uint16(size.Y))<<16
 	hr, _, _ := procCreatePseudoConsole.Call(szVal, uintptr(inRead), uintptr(outWrite), 0, uintptr(unsafe.Pointer(&hpc)))
-	_ = syscall.CloseHandle(inRead)
-	_ = syscall.CloseHandle(outWrite)
+	defer syscall.CloseHandle(inRead)
+	defer syscall.CloseHandle(outWrite)
 	if hr != 0 || hpc == 0 {
 		_ = syscall.CloseHandle(inWrite)
 		_ = syscall.CloseHandle(outRead)
-		return nil, fmt.Errorf("ospty: CreatePseudoConsole failed: 0x%x", uint32(hr))
+		return nil, fmt.Errorf("%w: CreatePseudoConsole failed: 0x%x", ErrUnavailable, uint32(hr))
 	}
 
 	var attrSize uintptr
@@ -271,6 +278,20 @@ func (s *windowsSession) Write(p []byte) (int, error) {
 	return n, pipeError(err)
 }
 
+func (s *windowsSession) Signal(signal os.Signal) error {
+	s.mu.Lock()
+	closed := s.closed || s.hpc == 0
+	s.mu.Unlock()
+	if closed {
+		return ErrClosed
+	}
+	if signal != os.Interrupt {
+		return errors.ErrUnsupported
+	}
+	_, err := s.Write([]byte{3})
+	return err
+}
+
 func (s *windowsSession) Resize(cols, rows uint16) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -325,10 +346,6 @@ func (s *windowsSession) Wait() (int, error) {
 		var code uint32
 		if ok, _, gerr := procGetExitCodeProcess.Call(uintptr(s.process), uintptr(unsafe.Pointer(&code))); ok == 0 {
 			s.waitErr = gerr
-			s.exitCode = -1
-			return
-		}
-		if code == stillActive {
 			s.exitCode = -1
 			return
 		}
