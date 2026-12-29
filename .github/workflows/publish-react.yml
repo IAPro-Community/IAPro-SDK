@@ -73,5 +73,28 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          npm publish --ignore-scripts --access public --registry=https://npm.pkg.github.com ./*.tgz
-          test "$(npm view "@iapro-community/sdk-react@$VERSION" dist.integrity)" = "sha512-$(openssl dgst -sha512 -binary ./*.tgz | openssl base64 -A)"
+          registry=https://npm.pkg.github.com
+          package="@iapro-community/sdk-react@$VERSION"
+          expected="sha512-$(openssl dgst -sha512 -binary ./*.tgz | openssl base64 -A)"
+          read_integrity() {
+            npm view "$package" dist.integrity --registry="$registry" --prefer-online
+          }
+          # A successful publish can precede the first readable metadata.
+          # A rerun may only accept exactly the original, tested tarball.
+          if ! actual=$(read_integrity 2>lookup-error); then
+            grep -q E404 lookup-error || { cat lookup-error >&2; exit 1; }
+            npm publish --ignore-scripts --access public --registry="$registry" ./*.tgz
+            for delay in 2 4 8 16 32 64; do
+              sleep "$delay"
+              if actual=$(read_integrity); then break; fi
+            done
+          fi
+          test "$actual" = "$expected"
+          mkdir verify && cd verify
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-fund --no-audit "@iapro/sdk-react@npm:$package" react@19 react-dom@19
+          node --input-type=module -e 'import { RemoteOwnerPanel } from "@iapro/sdk-react"; if (typeof RemoteOwnerPanel !== "function") process.exit(1)'
+      - name: Report package visibility
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api orgs/iapro-community/packages/npm/sdk-react --jq '{visibility,version_count}'
