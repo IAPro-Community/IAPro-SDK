@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -70,6 +71,17 @@ type windowsSession struct {
 }
 
 func startPlatform(_ context.Context, path string, opts Options) (Session, error) {
+	env, err := environmentBlock(opts.Env)
+	if err != nil {
+		return nil, err
+	}
+	var dirPtr *uint16
+	if opts.Dir != "" {
+		dirPtr, err = syscall.UTF16PtrFromString(opts.Dir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	cols, rows := opts.normalizedSize()
 	var inRead, inWrite, outRead, outWrite syscall.Handle
 	if err := syscall.CreatePipe(&inRead, &inWrite, nil, 0); err != nil {
@@ -82,7 +94,7 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 	}
 	var hpc uintptr
 	size := coord{X: int16(cols), Y: int16(rows)}
-	szVal := *(*uintptr)(unsafe.Pointer(&size))
+	szVal := uintptr(uint16(size.X)) | uintptr(uint16(size.Y))<<16
 	hr, _, _ := procCreatePseudoConsole.Call(szVal, uintptr(inRead), uintptr(outWrite), 0, uintptr(unsafe.Pointer(&hpc)))
 	_ = syscall.CloseHandle(inRead)
 	_ = syscall.CloseHandle(outWrite)
@@ -133,19 +145,6 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 		_ = syscall.CloseHandle(outRead)
 		return nil, err
 	}
-	var dirPtr *uint16
-	if opts.Dir != "" {
-		dirPtr, _ = syscall.UTF16PtrFromString(opts.Dir)
-	}
-	var envPtr *uint16
-	if len(opts.Env) > 0 {
-		block := strings.Join(opts.Env, "\x00") + "\x00\x00"
-		u16, uerr := syscall.UTF16FromString(block)
-		if uerr == nil && len(u16) > 0 {
-			envPtr = &u16[0]
-		}
-	}
-
 	var si startupInfoEx
 	si.StartupInfo.Cb = uint32(unsafe.Sizeof(si))
 	si.AttributeList = attrPtr
@@ -157,11 +156,13 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 		uintptr(unsafe.Pointer(cmdLine)),
 		0, 0, 0,
 		extendedStartupInfoPresent|createUnicodeEnvironment|createSuspended,
-		uintptr(unsafe.Pointer(envPtr)),
+		uintptr(unsafe.Pointer(&env[0])),
 		uintptr(unsafe.Pointer(dirPtr)),
 		uintptr(unsafe.Pointer(&si)),
 		uintptr(unsafe.Pointer(&pi)),
 	)
+	runtime.KeepAlive(env)
+	runtime.KeepAlive(attrBuf)
 	if ok == 0 {
 		_ = syscall.CloseHandle(job)
 		_, _, _ = procClosePseudoConsole.Call(hpc)
@@ -235,13 +236,45 @@ func buildCommandLine(path string, args []string) string {
 
 func (s *windowsSession) PID() int { return s.pid }
 
-func (s *windowsSession) Read(p []byte) (int, error)  { return s.outRead.Read(p) }
-func (s *windowsSession) Write(p []byte) (int, error) { return s.inWrite.Write(p) }
+// Always supply an explicit double-NUL-terminated block. A nil pointer
+// would silently inherit credentials from the parent.
+func environmentBlock(values []string) ([]uint16, error) {
+	if len(values) == 0 {
+		return []uint16{0, 0}, nil
+	}
+	var block []uint16
+	for _, entry := range values {
+		if entry == "" {
+			return nil, syscall.EINVAL
+		}
+		part, err := syscall.UTF16FromString(entry)
+		if err != nil {
+			return nil, err
+		}
+		block = append(block, part...)
+	}
+	return append(block, 0), nil
+}
+
+func pipeError(err error) error {
+	if errors.Is(err, syscall.ERROR_BROKEN_PIPE) {
+		return os.ErrClosed
+	}
+	return err
+}
+func (s *windowsSession) Read(p []byte) (int, error) {
+	n, err := s.outRead.Read(p)
+	return n, pipeError(err)
+}
+func (s *windowsSession) Write(p []byte) (int, error) {
+	n, err := s.inWrite.Write(p)
+	return n, pipeError(err)
+}
 
 func (s *windowsSession) Resize(cols, rows uint16) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.hpc == 0 {
 		return ErrClosed
 	}
 	if cols == 0 {
@@ -251,7 +284,7 @@ func (s *windowsSession) Resize(cols, rows uint16) error {
 		rows = defaultRows
 	}
 	size := coord{X: int16(cols), Y: int16(rows)}
-	szVal := *(*uintptr)(unsafe.Pointer(&size))
+	szVal := uintptr(uint16(size.X)) | uintptr(uint16(size.Y))<<16
 	hr, _, _ := procResizePseudoConsole.Call(s.hpc, szVal)
 	if hr != 0 {
 		return fmt.Errorf("ospty: ResizePseudoConsole failed: 0x%x", uint32(hr))
@@ -261,8 +294,8 @@ func (s *windowsSession) Resize(cols, rows uint16) error {
 
 func (s *windowsSession) KillTree() error {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	job := s.job
-	s.mu.Unlock()
 	if job == 0 {
 		return nil
 	}
@@ -279,6 +312,15 @@ func (s *windowsSession) Wait() (int, error) {
 			s.waitErr = err
 			s.exitCode = -1
 			return
+		}
+		// Closing ConPTY lets a concurrent reader drain and observe EOF
+		// when the shell exits naturally. Close may already own the handle.
+		s.mu.Lock()
+		hpc := s.hpc
+		s.hpc = 0
+		s.mu.Unlock()
+		if hpc != 0 {
+			procClosePseudoConsole.Call(hpc)
 		}
 		var code uint32
 		if ok, _, gerr := procGetExitCodeProcess.Call(uintptr(s.process), uintptr(unsafe.Pointer(&code))); ok == 0 {
@@ -305,17 +347,18 @@ func (s *windowsSession) Close() error {
 	job := s.job
 	hpc := s.hpc
 	proc := s.process
+	s.hpc, s.job = 0, 0
 	s.mu.Unlock()
 
 	if job != 0 {
 		_, _, _ = procTerminateJobObject.Call(uintptr(job), 1)
 		_ = syscall.CloseHandle(job)
 	}
+	_ = s.inWrite.Close()
+	_ = s.outRead.Close()
 	if hpc != 0 {
 		_, _, _ = procClosePseudoConsole.Call(hpc)
 	}
-	_ = s.inWrite.Close()
-	_ = s.outRead.Close()
 	_, _ = s.Wait()
 	if proc != 0 {
 		_ = syscall.CloseHandle(proc)

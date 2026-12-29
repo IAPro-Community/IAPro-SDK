@@ -40,3 +40,17 @@ Bibliotecas de infraestrutura de IA compartilhadas por Nexus, Calango e futuros 
 ```bash
 make check-all
 ```
+
+### React distribution
+
+GitHub Packages hosts `@iapro-community/sdk-react`. Authenticate with a
+read-only Packages token in your user npm configuration. Set
+`@iapro-community:registry=https://npm.pkg.github.com` in the project configuration.
+Use the alias `"@iapro/sdk-react": "npm:@iapro-community/sdk-react@0.2.0"`
+to retain existing imports. Never commit a token. CI consumers need
+`packages: read` and permission to download this package.
+
+Maintainers manually dispatch **Publish tagged React SDK** on main only after
+the tag's checks pass. The 0.1.0 backfill changes only distribution metadata
+and the non-shipped smoke harness. The uploaded artifact includes a digest,
+the source SHA and the exact tarball tested on React 18 and 19.

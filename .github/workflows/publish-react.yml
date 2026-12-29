@@ -1,0 +1,77 @@
+name: Publish tagged React SDK
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: choice
+        required: true
+        options: ['0.1.0', '0.2.0']
+permissions:
+  contents: read
+concurrency:
+  group: publish-react-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && github.repository == 'IAPro-Community/IAPro-SDK'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate the immutable tag and package metadata
+        run: |
+          set -euo pipefail
+          case "$VERSION" in 0.1.0|0.2.0) ;; *) exit 1 ;; esac
+          git merge-base --is-ancestor "refs/tags/v$VERSION" "$GITHUB_SHA"
+          cp ui/react/pack-smoke.mjs "$RUNNER_TEMP/pack-smoke.mjs"
+          git checkout --detach "refs/tags/v$VERSION"
+          if [ "$VERSION" = 0.1.0 ]; then
+            test "$(git rev-parse HEAD)" = 1f3ad5dfcceb484a78f617eb5eef4a88e394c683
+            cd ui/react
+            npm pkg set name=@iapro-community/sdk-react repository.type=git repository.url=https://github.com/IAPro-Community/IAPro-SDK.git repository.directory=ui/react
+            cp "$RUNNER_TEMP/pack-smoke.mjs" .
+          else
+            cd ui/react
+          fi
+          test "$(node -p "require('./package.json').version")" = "$VERSION"
+          test "$(node -p "require('./package.json').name")" = @iapro-community/sdk-react
+          npm ci --ignore-scripts
+          npm test
+          npm run typecheck
+          node pack-smoke.mjs "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-react-${{ inputs.version }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-react-${{ inputs.version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://npm.pkg.github.com
+          scope: '@iapro-community'
+      - run: sha256sum -c SHA256SUMS
+      - name: Publish the tested tarball
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          npm publish --ignore-scripts --access public --registry=https://npm.pkg.github.com ./*.tgz
+          test "$(npm view "@iapro-community/sdk-react@$VERSION" dist.integrity)" = "sha512-$(openssl dgst -sha512 -binary ./*.tgz | openssl base64 -A)"
