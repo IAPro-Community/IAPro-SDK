@@ -86,6 +86,16 @@ type SelectionDecision struct {
 //     eligible candidate has 0% primary remaining (UsedAuxiliaryFallback=true).
 //  4. If TargetModel resolves to a specific group key, only that group is scored.
 func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) SelectionDecision {
+	return RankWithScore(req, candidates, nil)
+}
+
+// RankWithScore permits a host to supply its automatic selection score within
+// the winning quota tier. The callback receives the original candidate index,
+// remaining percentage and urgency-adjusted capacity points. Higher scores win.
+// It cannot re-enable rejected candidates, select a different tier, or alter
+// balanced rotation. A nil callback preserves RankAndSelect behavior. Non-finite
+// scores stop selection. Like RankAndSelect, this is advisory only.
+func RankWithScore(req SelectionRequest, candidates []SelectionCandidate, score func(index int, remaining, points float64) float64) SelectionDecision {
 	now := req.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -130,7 +140,7 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 	var needsRefresh []model.AccountScope
 
 	type rankedEntry struct {
-		idx     int
+		index   int
 		cand    *SelectionCandidate
 		outcome *CandidateOutcome
 	}
@@ -212,7 +222,7 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 			out.ScoreBreakdown = append(out.ScoreBreakdown, fmt.Sprintf("%s %.0f%%", targetGroup, rem))
 			idx := len(outcomes)
 			outcomes = append(outcomes, out)
-			primaryTier = append(primaryTier, rankedEntry{idx: idx, cand: c, outcome: &outcomes[idx]})
+			primaryTier = append(primaryTier, rankedEntry{index: i, cand: c, outcome: &outcomes[idx]})
 			continue
 		}
 
@@ -231,7 +241,7 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 			out.ScoreBreakdown = append(out.ScoreBreakdown, fmt.Sprintf("primary %.0f%%", primRem))
 			idx := len(outcomes)
 			outcomes = append(outcomes, out)
-			primaryTier = append(primaryTier, rankedEntry{idx: idx, cand: c, outcome: &outcomes[idx]})
+			primaryTier = append(primaryTier, rankedEntry{index: i, cand: c, outcome: &outcomes[idx]})
 			continue
 		}
 
@@ -244,7 +254,7 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 			out.ScoreBreakdown = append(out.ScoreBreakdown, fmt.Sprintf("auxiliary %.0f%%", auxRem))
 			idx := len(outcomes)
 			outcomes = append(outcomes, out)
-			auxiliaryTier = append(auxiliaryTier, rankedEntry{idx: idx, cand: c, outcome: &outcomes[idx]})
+			auxiliaryTier = append(auxiliaryTier, rankedEntry{index: i, cand: c, outcome: &outcomes[idx]})
 			continue
 		}
 
@@ -273,7 +283,22 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 		}
 	}
 
+	custom := score != nil && !req.Balanced
+	if custom {
+		for _, entry := range pool {
+			outcome := entry.outcome
+			value := score(entry.index, outcome.Remaining, outcome.Remaining*(1+outcome.ReplenishUrgency))
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				return SelectionDecision{ReasonCode: "INVALID_HOST_SCORE", Explanation: "non-finite host score", NeedsRefresh: needsRefresh, Evaluations: outcomes}
+			}
+			outcome.Score = value
+			outcome.ScoreBreakdown = append(outcome.ScoreBreakdown, "host score")
+		}
+	}
 	sort.SliceStable(pool, func(i, j int) bool {
+		if custom && pool[i].outcome.Score != pool[j].outcome.Score {
+			return pool[i].outcome.Score > pool[j].outcome.Score
+		}
 		if math.Abs(pool[i].outcome.Score-pool[j].outcome.Score) > 0.0001 {
 			return pool[i].outcome.Score > pool[j].outcome.Score
 		}
@@ -313,6 +338,11 @@ func RankAndSelect(req SelectionRequest, candidates []SelectionCandidate) Select
 	} else if req.Balanced {
 		reasonCode = "SELECTED_BALANCED_HIGHEST"
 		explanation = fmt.Sprintf("balanced selected highest remaining %s (%.0f%%)", winner.cand.ProfileID, winner.outcome.Remaining)
+	}
+
+	if custom {
+		reasonCode = "SELECTED_HOST_SCORE"
+		explanation = fmt.Sprintf("selected %s by host score within the eligible quota tier", winner.cand.ProfileID)
 	}
 
 	return SelectionDecision{
