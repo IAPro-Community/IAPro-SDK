@@ -1,6 +1,13 @@
 # Changelog
 
-## v0.1.0-rc.1 (candidate — 2026-12-28)
+## v0.2.0 (2026-12-28)
+
+- `ospty` drains ConPTY on natural exit, handles explicit empty environments, translates broken pipes, and enumerates process trees on macOS.
+- `providers/parsers/agy.ParseQuotaTSV` normalizes partial family measurements and relative reset times with a caller-supplied clock.
+- GitHub Packages publishes `@iapro-community/sdk-react` for React 18 and 19. Consumers may use the `@iapro/sdk-react` npm alias.
+- Go 1.23 remains the minimum supported version.
+
+## v0.1.0 (2026-12-28)
 
 ### Security & Boundaries
 - `runtime/executable.go`: reject UNC network paths (`\\...`, `//...`) when validating `COMSPEC` / `SystemRoot`.

@@ -33,9 +33,9 @@ for (const { react, types } of targets) {
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import * as sdk from "@iapro/sdk-react";
+import * as sdk from "@iapro-community/sdk-react";
 for (const name of ["ProviderCard", "ProviderManager", "CostPanel", "AIControl", "HUD",
-  "RemoteConnectProvider", "RemotePairingPanel", "RemoteDeviceList", "RemoteMobileLauncher"]) {
+  "RemoteConnectProvider", "RemotePairingPanel", "RemoteOwnerPanel", "RemotePairingQRCode", "createRemoteOwnerClient", "RemoteDeviceList", "RemoteMobileLauncher"]) {
   assert.equal(typeof sdk[name], "function", name);
 }
 assert.match(renderToStaticMarkup(createElement(sdk.HUD, {
@@ -55,7 +55,7 @@ assert.match(renderToStaticMarkup(createElement(sdk.RemoteMobileLauncher, {
 `);
     writeFileSync(join(consumer, "smoke.ts"), `
 import { createElement } from "react";
-import { HUD, ProviderManager, RemotePairingPanel, type HUDState, type ProfileAction } from "@iapro/sdk-react";
+import { HUD, ProviderManager, RemotePairingPanel, type HUDState, type ProfileAction } from "@iapro-community/sdk-react";
 const state: HUDState = { providers: [], primary: { kind: "EMPTY" } };
 createElement(HUD, { state, locale: "pt-BR" });
 createElement(ProviderManager, { onAction: (action: ProfileAction) => { void action.kind; } });
