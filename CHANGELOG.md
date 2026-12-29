@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 (unreleased)
+
+- Add routing.RankWithScore for host priorities and session load within an eligible quota tier. Existing ranking and balanced rotation remain unchanged.
+- Add optional `ospty.Signaler` without changing Session. Unix targets the initial process group and Windows writes Ctrl+C to ConPTY.
+- Distinguish PTY allocation failures with errors.Is(err, ospty.ErrUnavailable). A failed child launch never requests a retry.
+- Install Unix cancellation before launching the subprocess and preserve Windows exit code 259 after a completed wait.
+
 ## v0.2.0 (2026-12-28)
 
 - `ospty` drains ConPTY on natural exit, handles explicit empty environments, translates broken pipes, and enumerates process trees on macOS.

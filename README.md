@@ -2,7 +2,7 @@
 
 Bibliotecas de infraestrutura de IA compartilhadas por Nexus, Calango e futuros produtos IAPro. Produtos, dados, políticas de negócio, bancos, cofres e releases continuam independentes.
 
-**Status:** candidato `v0.1.0-rc.1` (MIT; padrão do ecossistema Apache-2.0 / MIT). Sem dependências de produtos, sem serviço central obrigatório e sem configuração de produção embutida.
+**Status:** versão publicada `v0.2.0` (MIT; padrão do ecossistema Apache-2.0 / MIT). Sem dependências de produtos, sem serviço central obrigatório e sem configuração de produção embutida.
 
 ## Pacotes
 
@@ -34,6 +34,12 @@ Bibliotecas de infraestrutura de IA compartilhadas por Nexus, Calango e futuros 
 - **Calango** (`IAPro-Community/calango`, AGPL-3.0): consome o SDK por versão pinada imutável (Go).
 - **Nexus** (`IAPro-Community/nexus`, Apache-2.0): consome o SDK em 24+ pacotes Go (incluindo `remoteconnect`, `externalusage`, `gitops`, `quota`, `routing`, `coordination`, `capacity`, `hud`, `cost`).
 - **Orquestrador Maestro:** autoridade externa independente; não é recriado no SDK.
+
+## APIs em validação para v0.3.0
+
+O host pode tentar outro transporte quando `errors.Is(err, ospty.ErrUnavailable)` indica falha na alocação do terminal antes de criar o processo. Uma falha de execução, autorização ou cancelamento deve ser tratada pelo host. A interface opcional `ospty.Signaler` envia sinais ao grupo inicial no Unix. No Windows, `os.Interrupt` escreve Ctrl+C na entrada da ConPTY. A aplicação pode ignorar essa entrada. Ao finalizar, drene a saída, aguarde `Wait` e libere a sessão com `Close`.
+
+`routing.RankWithScore` aceita uma função de pontuação do host após filtrar elegibilidade e escolher a camada de quota. O índice se refere à lista original de candidatos. O host pode usar os pontos de capacidade ajustados pelo tempo até a renovação, a carga de sessões e suas prioridades. O maior valor finito vence e o identificador do perfil desempata. Um valor não finito interrompe a seleção. O modo balanceado mantém a rotação existente. A seleção é consultiva e o host ainda precisa validar identidade, orçamento e reserva antes de executar.
 
 ## Verificação
 
