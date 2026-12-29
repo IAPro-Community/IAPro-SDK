@@ -2,6 +2,7 @@
 package routing
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -241,5 +242,43 @@ func TestRankAndSelectWithoutResetTimesKeepsHighestRemaining(t *testing.T) {
 	decision := RankAndSelect(SelectionRequest{ProviderID: "agy", Balanced: true, Now: now}, candidates)
 	if decision.Selected == nil || decision.Selected.ProfileID != "high" {
 		t.Fatalf("expected high, got %+v (%s)", decision.Selected, decision.Explanation)
+	}
+}
+
+func TestRankWithScorePreservesTierAndEligibility(t *testing.T) {
+	now := time.Now()
+	req := SelectionRequest{ProviderID: "agy", Now: now}
+	live := func(name string, primary float64) SelectionCandidate {
+		return SelectionCandidate{ProviderID: "agy", ProfileID: name, Authenticated: true, Snapshot: agySnapshot(name, primary, primary, 100, 100, now)}
+	}
+	candidates := []SelectionCandidate{live("disabled", 100), live("aux", 0), live("roomy", 90), live("preferred", 30)}
+	candidates[0].Disabled = true
+	if got := RankAndSelect(req, candidates); got.Selected == nil || got.Selected.ProfileID != "roomy" {
+		t.Fatal("default policy changed")
+	}
+	count := 0
+	got := RankWithScore(req, candidates, func(index int, remaining, points float64) float64 {
+		count++
+		if index < 2 || remaining != points {
+			t.Fatalf("unexpected score input %d %.2f %.2f", index, remaining, points)
+		}
+		if index == 3 {
+			return points + 1000
+		}
+		return points
+	})
+	if count != 2 || got.Selected == nil || got.Selected.ProfileID != "preferred" || got.Evaluations[3].Score != 1030 || got.Evaluations[0].Eligible {
+		t.Fatalf("unexpected decision: %+v", got)
+	}
+	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		got := RankWithScore(req, candidates, func(int, float64, float64) float64 { return value })
+		if got.Selected != nil || got.ReasonCode != "INVALID_HOST_SCORE" {
+			t.Fatal("invalid score accepted")
+		}
+	}
+	req.Balanced = true
+	got = RankWithScore(req, candidates, func(int, float64, float64) float64 { t.Fatal("host score changed balanced policy"); return 0 })
+	if got.Selected == nil || got.Selected.ProfileID != "roomy" {
+		t.Fatal("balanced winner changed")
 	}
 }
