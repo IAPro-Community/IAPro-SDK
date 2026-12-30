@@ -147,8 +147,9 @@ function reply(status, body) {
 // enforced here instead of trusting the asset host configuration.
 const launcherPath = /^\/(?:manifest\.webmanifest|notifications\.js|assets\/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.(?:js|mjs|css|svg|png|wasm))?$/;
 export const launcherHeaders = Object.freeze({
-  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'self'",
-  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' wss://*.trycloudflare.com; frame-src https://*.trycloudflare.com; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; worker-src 'self'",
+  // The microphone is only handed on to the framed computer, for voice input.
+  "Permissions-Policy": "camera=(self), microphone=(self \"https://*.trycloudflare.com\"), geolocation=()",
   "Referrer-Policy": "no-referrer",
   "Strict-Transport-Security": "max-age=31536000",
   "X-Content-Type-Options": "nosniff",

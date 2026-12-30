@@ -33,6 +33,8 @@
     "remote-mobile-locales.js",
     "remote-mobile-locales.d.ts",
     "remote-scanner.js",
+    "remote-session.js",
+    "remote-session-hooks.js",
     "remote-owner-client.mjs",
     "remote-owner-client.d.mts",
     "remote-owner-panel.js",

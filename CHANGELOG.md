@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Remote Connect launcher: a host that adds `embed=1` to the address returned by `session.open` is shown inside the launcher, under a bar with back, reconnect and full-screen actions. Other hosts still open as a full page. The launcher hears only `remoteconnect:*` notes from that frame and origin.
+- Launcher headers now allow `frame-src https://*.trycloudflare.com` and hand the microphone to that frame only. A redeploy of the Worker is needed for any of this to reach users.
+- The published Nexus Connect colors and icon are back on top of the one-task-per-screen layout.
+
 ## v0.4.0 (2026-12-30)
 
 - Add `ospty.Options.ExtraFiles` to inherit open file descriptors starting at fd 3 on Unix (matching `os/exec.Cmd.ExtraFiles`). Windows rejects non-empty `ExtraFiles` with `errors.ErrUnsupported`.

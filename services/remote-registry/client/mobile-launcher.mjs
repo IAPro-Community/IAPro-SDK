@@ -3,7 +3,7 @@
 import {parsePairingFragment,pairingFragmentFromLink} from "./pairing-offer.mjs";
 import {createDiscoveryClient} from "./discovery.mjs";
 import {createBrowserPeerClient} from "./browser-peer.mjs";
-import {parseLaunchIntent} from "./launch-intent.mjs";
+import {parseLaunchIntent,isRoute} from "./launch-intent.mjs";
 
 // Product operation that returns a single-use address of the host interface.
 const SESSION_OPERATION = "session.open";
@@ -13,18 +13,25 @@ const PUSH_STATE = "push.state", PUSH_SUBSCRIBE = "push.subscribe", PUSH_UNSUBSC
 const SYNC_ATTEMPTS = 12, SYNC_DELAY = 2500;
 const noNames = Object.freeze({get:()=>"",set(){},remove(){}});
 const noNotifications = Object.freeze({supported:false,permit:async()=>false,enabled:async()=>false,remove:async()=>{}});
+// A framed interface asks for a new session when its own ran out. Asking again
+// right away means something is wrong, so the person decides.
+const RECONNECT_EVERY = 30;
+// Hosts that can be framed say so in the fragment of the address they return.
+const embeds = url => new URLSearchParams(url.slice(url.indexOf("#") + 1)).get("embed") === "1";
 const wait = (ms,signal) => new Promise((resolve,reject)=>{
   const timer = setTimeout(resolve,ms);
   signal.addEventListener("abort",()=>{clearTimeout(timer);reject(Error("canceled"));},{once:true});
 });
 
 // onOpen receives the verified address of the host interface. Without it the
-// launcher stops at the admitted channel.
-export async function createMobileLauncher({origin, fragment, store, loadRuntime, onOpen,
+// launcher stops at the admitted channel. framing, when given, lets the
+// launcher show that address in a frame of its own instead: allowed() says
+// whether this browser can, and block() remembers that it could not.
+export async function createMobileLauncher({origin, fragment, store, loadRuntime, onOpen, framing = null,
   names = noNames, notifications = noNotifications, pause = wait, now = () => Math.floor(Date.now()/1000), makePeer = createBrowserPeerClient, makeDiscovery = createDiscoveryClient}) {
   const listeners = new Set();
-  let snapshot = Object.freeze({status:"READY", machines:Object.freeze([]), offer:null, code:null, selected:null, pending:false, notifications:notifications.supported});
-  let offer, peer, operation, disposed = false;
+  let snapshot = Object.freeze({status:"READY", machines:Object.freeze([]), offer:null, code:null, selected:null, view:null, pending:false, notifications:notifications.supported});
+  let offer, peer, operation, disposed = false, reconnectedAt = -Infinity;
   function publish(patch) {
     if (disposed) return;
     snapshot = Object.freeze({...snapshot,...patch});
@@ -76,18 +83,46 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
     if (r.status!=="ADMITTED") {publish({status:r.status});return null;}
     return client;
   }
-  async function connect(op,id,attempts,route) {
+  async function connect(op,id,attempts,route,full = false) {
     const client=await admit(op,id,attempts);
     if (!client) return;
     if (!onOpen) {publish({status:"ADMITTED"});return;}
     publish({status:"OPENING"});
-    const session=await client.openSession(SESSION_OPERATION, route ? {route} : null);
+    let session=await client.openSession(SESSION_OPERATION, route ? {route} : null);
+    // A host accepts only some screens; reaching the computer matters more.
+    if (route && session.status==="SESSION_UNAVAILABLE") {
+      route=null;
+      session=await client.openSession(SESSION_OPERATION, null);
+    }
     // The channel only had to deliver the address.
     client.close();
     if (op.signal.aborted) {publish({status:"READY"});return;}
     if (session.status!=="READY") {publish({status:session.status});return;}
     if (session.machine) {names.set(id,session.machine);await reloadMachines();}
+    if (!full && framing?.allowed() && embeds(session.url)) {
+      const label=snapshot.machines.find(m=>m.id===id)?.label ?? "";
+      publish({status:"VIEWING",view:Object.freeze({id,label,url:session.url,route:route||null,
+        generation:(snapshot.view?.generation ?? 0)+1,ready:false,lost:false})});
+      return;
+    }
+    publish({view:null});
     onOpen(session.url);
+  }
+  function patchView(patch) {
+    if (snapshot.view) publish({view:Object.freeze({...snapshot.view,...patch})});
+  }
+  // A new single-use address for the computer on screen, at the same place.
+  function reopen(full) {
+    const view=snapshot.view;
+    if (!view) return Promise.resolve();
+    patchView({lost:false});
+    return run(op=>connect(op,view.id,1,view.route,full));
+  }
+  function leaveView() {
+    if (!snapshot.view) return;
+    operation?.abort();
+    peer?.close();
+    publish({view:null,status:"READY"});
   }
   async function changeNotifications(op,id,on) {
     if (on) {
@@ -203,6 +238,26 @@ export async function createMobileLauncher({origin, fragment, store, loadRuntime
         await reloadMachines();
         if(snapshot.status==="ADMITTED" && !peer?.active()) publish({status:"OFFLINE"});
       });
+    },
+    leaveView,
+    reloadView(){return reopen(false);},
+    openFullPage(){return reopen(true);},
+    // What the framed interface says about itself. The caller checks that it
+    // came from that frame; the content is still only data.
+    viewMessage(note){
+      if(!snapshot.view || !note || typeof note!=="object") return Promise.resolve();
+      switch(note.type) {
+        case "remoteconnect:ready": patchView({ready:true}); break;
+        case "remoteconnect:route": if(isRoute(note.route)) patchView({ready:true,route:note.route}); break;
+        case "remoteconnect:reconnect":
+          if(now()-reconnectedAt<RECONNECT_EVERY) {patchView({lost:true});break;}
+          reconnectedAt=now();
+          return reopen(false);
+        case "remoteconnect:blocked": framing?.block(); return reopen(true);
+        case "remoteconnect:leave": leaveView(); break;
+        case "remoteconnect:notifications": leaveView(); publish({status:"NOTIFY_HINT"}); break;
+      }
+      return Promise.resolve();
     },
     cancel(){
       if(disposed)return;

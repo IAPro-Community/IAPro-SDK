@@ -7,6 +7,7 @@ export interface MobileLauncherSnapshot {
   readonly selected:string|null;
   readonly pending:boolean;
   readonly notifications?:boolean;
+  readonly view?:{id:string;label:string;url:string;route:string|null;generation:number;ready:boolean;lost:boolean}|null;
 }
 export interface MobileLauncherController {
   getSnapshot():MobileLauncherSnapshot;
@@ -19,6 +20,10 @@ export interface MobileLauncherController {
   setNotifications(id:string,on:boolean):Promise<void>;
   refresh():Promise<void>;
   checkConnection():void;
+  leaveView():void;
+  reloadView():Promise<void>;
+  openFullPage():Promise<void>;
+  viewMessage(note:unknown):Promise<void>;
   cancel():void;
   dispose():void;
 }

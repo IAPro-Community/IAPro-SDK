@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {createElement as h, useState, useSyncExternalStore} from "react";
 import {RemoteScanner} from "./remote-scanner.js";
+import {RemoteSession} from "./remote-session.js";
 import {defaultCopy} from "./remote-mobile-locales.js";
 
 const empty=Object.freeze({status:"READY",machines:Object.freeze([]),offer:null,code:null,selected:null,pending:false});
@@ -69,6 +70,7 @@ function Machine({machine,controller,text,forgettable,notifications}) {
 export function RemoteMobileLauncher({controller,productName,copy={},scopeLabels={},standalone=false,installForNotifications=false}) {
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,serverSnapshot);
   const text={...defaultCopy,...copy};
+  if(state.view) return h(RemoteSession,{controller,view:state.view,status:state.status,pending:state.pending,text});
   const scopeText=scope=>scopeLabels[scope]??text["scope."+scope]??scope;
   const admitted=state.status==="ADMITTED";
   const comparing=state.status==="AWAITING_APPROVAL"&&state.code;

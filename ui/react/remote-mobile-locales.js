@@ -58,6 +58,10 @@ export const defaultCopy=Object.freeze({
   confirmTitle:"Pair with this computer?",
   compareTitle:"Your number",
   connecting:"Connecting",
+  VIEWING:"Connected.",
+  viewLeave:"Back to your computers",viewReload:"Reconnect",viewFullscreen:"Full screen",viewFullPage:"Open as a full page",
+  viewSlow:"The computer is taking long to appear.",
+  viewLost:"The connection to the computer ended. Reconnect to continue.",
 });
 
 const pt=Object.freeze({
@@ -118,6 +122,10 @@ const pt=Object.freeze({
   confirmTitle:"Parear com este computador?",
   compareTitle:"Seu número",
   connecting:"Conectando",
+  VIEWING:"Conectado.",
+  viewLeave:"Voltar aos seus computadores",viewReload:"Reconectar",viewFullscreen:"Tela cheia",viewFullPage:"Abrir em página inteira",
+  viewSlow:"O computador está demorando a aparecer.",
+  viewLost:"A conexão com o computador terminou. Reconecte para continuar.",
 });
 
 const es=Object.freeze({
@@ -178,6 +186,10 @@ const es=Object.freeze({
   confirmTitle:"¿Vincular con este ordenador?",
   compareTitle:"Tu número",
   connecting:"Conectando",
+  VIEWING:"Conectado.",
+  viewLeave:"Volver a tus ordenadores",viewReload:"Reconectar",viewFullscreen:"Pantalla completa",viewFullPage:"Abrir a página completa",
+  viewSlow:"El ordenador tarda en aparecer.",
+  viewLost:"La conexión con el ordenador terminó. Reconéctate para continuar.",
 });
 
 export const mobileLocales=Object.freeze({

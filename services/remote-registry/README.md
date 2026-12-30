@@ -135,6 +135,16 @@ The launcher-composition job now runs an isolated real Chromium test using a dis
 
 BrowserPeerClient now accepts a lazy runtime loader: after signed endpoint validation, load WASM BEFORE opening a socket, avoiding selector timeout during download. Offline/unknown/revoked/rate-limited discovery does not need WASM; an offline path therefore avoids the approximately 8 MB uncompressed binary entirely. Explicit pairing still needs the runtime, and a canceled operation cannot open the socket after the load settles. Added regression test for offline discovery. New head requires fresh CI and review; the previous green composition does not certify it. No changes to Nexus, Calango or Cloudflare. A concrete reviewed WebSocket upgrade adapter remains outstanding under the Go stdlib-only contribution rule; do not hand-roll RFC 6455 framing or claim real remote E2E from the offline fixture.
 
+### Framed host interface
+
+`session.open` answers with a single-use address. When its fragment carries `embed=1`, the launcher loads it in a frame instead of navigating. Such a host must, on that address only:
+
+- answer with `frame-ancestors <launcher origin>` and without `X-Frame-Options`;
+- issue session cookies as `SameSite=None; Secure; Partitioned`, and keep its CSRF and origin checks;
+- post notes to `parent` with the launcher origin as target: `remoteconnect:ready`, `remoteconnect:blocked` (the browser refused the cookie; the launcher opens the full page and remembers it for 30 days), `remoteconnect:route` with `route` (a path reopened after reconnecting), `remoteconnect:reconnect`, `remoteconnect:notifications` and `remoteconnect:leave`.
+
+No note carries a token or product data. The launcher checks both the frame and the origin of every message.
+
 ### Production upload
 
 `wrangler.toml` describes the live Worker `nexus-connect`; `wrangler.example.toml` remains the template for other accounts. From `services/remote-registry`, on a reviewed commit of `main`, with Go and Node installed:

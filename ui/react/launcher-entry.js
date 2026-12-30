@@ -15,6 +15,14 @@ const names=Object.freeze({
   remove:id=>guarded(()=>localStorage.removeItem(nameKey(id))),
 });
 
+// A browser that refused the framed computer is not asked again for a while;
+// after that an update may have changed its mind.
+const fullPageKey="iapro-connect-full-page", askAgainAfter=30*24*60*60*1000;
+const framing=Object.freeze({
+  allowed:()=>Date.now()-Number(guarded(()=>localStorage.getItem(fullPageKey))||0)>askAgainAfter,
+  block:()=>guarded(()=>localStorage.setItem(fullPageKey,String(Date.now()))),
+});
+
 export async function mount({config,fragment,loadRuntime}) {
   const {openRemoteIdentityStore}=await import("/assets/identity-store.mjs");
   const {createMobileLauncher}=await import("/assets/mobile-launcher.mjs");
@@ -23,7 +31,7 @@ export async function mount({config,fragment,loadRuntime}) {
   let controller;
   try {
     const locale=mobileLocale(navigator.languages);
-    controller=await createMobileLauncher({origin:config.origin,fragment,store,loadRuntime,names,
+    controller=await createMobileLauncher({origin:config.origin,fragment,store,loadRuntime,names,framing,
       notifications:createNotifications({language:locale.lang}),
       onOpen:url=>location.assign(url)});
     document.documentElement.lang=locale.lang;

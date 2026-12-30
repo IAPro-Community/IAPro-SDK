@@ -181,3 +181,102 @@ test("a tapped notification opens its machine at the requested route",async()=>{
     refused.dispose();
   }
 });
+
+const host=f.endpoint.url;
+const embeddable={status:"READY",url:host+"/#boot=1&embed=1",machine:"Office"};
+// A device that already knows the machine, on a launcher able to frame it.
+function viewer({session=embeddable,framing={allowed:()=>true,block(){}},clock=()=>now,...rest}={}) {
+  const t=flow({session,approved:[f.endpoint.host_id],...rest});
+  return {...t,open:async()=>{
+    const c=await createMobileLauncher({...t.options,framing,now:clock});
+    await c.resume();
+    return c;
+  }};
+}
+
+test("a host that allows framing is shown inside the launcher",async()=>{
+  const t=viewer(), c=await t.open();
+  const {view,status}=c.getSnapshot();
+  assert.equal(status,"VIEWING");
+  assert.deepEqual([view.url,view.label,view.ready,view.lost],[embeddable.url,"Office",false,false]);
+  assert.deepEqual(t.opened,[]);
+  c.viewMessage({type:"remoteconnect:ready"});
+  assert.equal(c.getSnapshot().view.ready,true);
+  c.leaveView();
+  assert.equal(c.getSnapshot().view,null);
+  assert.equal(c.getSnapshot().status,"READY");
+  c.dispose();
+});
+
+test("an older host, or a browser that refused the frame before, opens the full page",async()=>{
+  for(const options of [{session:{status:"READY",url:host+"/#boot=1"}},{framing:{allowed:()=>false,block(){}}},{framing:null}]) {
+    const t=viewer(options), c=await t.open();
+    assert.equal(t.opened.length,1);
+    assert.equal(c.getSnapshot().view,null);
+    c.dispose();
+  }
+});
+
+test("a blocked frame is remembered and the computer opens as a full page",async()=>{
+  let blocked=0;
+  const t=viewer({framing:{allowed:()=>blocked===0,block(){blocked++;}}}), c=await t.open();
+  await c.viewMessage({type:"remoteconnect:blocked"});
+  assert.equal(blocked,1);
+  assert.deepEqual(t.opened,[embeddable.url]);
+  assert.equal(c.getSnapshot().view,null);
+  c.dispose();
+});
+
+test("an ended session reopens the same screen, but never in a loop",async()=>{
+  let time=now;
+  const t=viewer({clock:()=>time}), c=await t.open();
+  await c.viewMessage({type:"remoteconnect:route",route:"/p/app/terminals/r1"});
+  await c.viewMessage({type:"remoteconnect:reconnect"});
+  assert.deepEqual(t.asked.at(-1),{route:"/p/app/terminals/r1"});
+  assert.equal(c.getSnapshot().view.generation,2);
+  await c.viewMessage({type:"remoteconnect:reconnect"});
+  assert.equal(c.getSnapshot().view.generation,2);
+  assert.equal(c.getSnapshot().view.lost,true);
+  time+=31;
+  await c.viewMessage({type:"remoteconnect:reconnect"});
+  assert.equal(c.getSnapshot().view.generation,3);
+  // A tap is the person's own decision and is never held back.
+  await c.reloadView();
+  assert.equal(c.getSnapshot().view.generation,4);
+  assert.equal(c.getSnapshot().view.lost,false);
+  await c.openFullPage();
+  assert.equal(t.opened.length,1);
+  c.dispose();
+});
+
+test("frame notes are data: odd ones change nothing",async()=>{
+  const t=viewer(), c=await t.open();
+  const before=t.asked.length;
+  for(const note of [null,"reconnect",{},{type:"other"},{type:"remoteconnect:route",route:"//evil.example"},{type:"remoteconnect:route",route:7}]) await c.viewMessage(note);
+  await c.reloadView();
+  assert.equal(t.asked.at(-1),null);
+  assert.equal(t.asked.length,before+1);
+  await c.viewMessage({type:"remoteconnect:notifications"});
+  assert.equal(c.getSnapshot().view,null);
+  assert.equal(c.getSnapshot().status,"NOTIFY_HINT");
+  c.dispose();
+});
+
+test("sign out inside the frame closes it",async()=>{
+  const c=await viewer().open();
+  await c.viewMessage({type:"remoteconnect:leave"});
+  assert.equal(c.getSnapshot().view,null);
+  c.dispose();
+});
+
+test("a route the host refuses does not stop the computer from opening",async()=>{
+  const t=viewer(), c=await t.open();
+  await c.viewMessage({type:"remoteconnect:route",route:"/settings"});
+  const makePeer=t.options.makePeer;
+  t.options.makePeer=()=>{const peer=makePeer();return {...peer,openSession:async(name,payload)=>payload?{status:"SESSION_UNAVAILABLE"}:peer.openSession(name,payload)};};
+  c.dispose();
+  const again=await createMobileLauncher({...t.options,framing:{allowed:()=>true,block(){}},fragment:"#open="+f.endpoint.host_id+"&route=%2Fsettings"});
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(again.getSnapshot().status,"VIEWING");
+  again.dispose();
+});

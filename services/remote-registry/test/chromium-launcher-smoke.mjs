@@ -348,6 +348,17 @@ try {
   await waitEval("document.title==='host interface'","notification did not open its machine");
   assert.equal(await evaluate("location.origin+location.hash"),nativeEndpoint.url+"#session=fixture/p/a/terminals/b");
   console.log("Chromium: push shown by the machine's worker and opened at its route");
+
+  // A host that allows it is shown inside the launcher: the address stays, the
+  // frame loads under the launcher's policy and its note is heard.
+  await navigate("/");
+  await navigate("/#open="+machine+"&route=%2Fframed");
+  await waitEval("document.querySelector('.iapro-remote-view[data-ready=true] iframe')!==null","framed host interface did not report itself");
+  assert.equal(await evaluate("location.origin"),origin);
+  assert.equal(await evaluate("new URL(document.querySelector('.iapro-remote-view iframe').src).origin"),nativeEndpoint.url);
+  await evaluate("document.querySelector('.iapro-remote-view-bar button').click()");
+  await waitEval("!document.querySelector('.iapro-remote-view') && "+shows("Fixture computer"),"leaving the computer did not return home");
+  console.log("Chromium: host interface shown inside the launcher and left again");
 }finally{
   ws?.close();
   if(processChrome && processChrome.exitCode===null){

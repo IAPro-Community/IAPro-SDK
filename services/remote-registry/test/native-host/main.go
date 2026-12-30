@@ -122,7 +122,12 @@ func run() error {
 			if err := json.Unmarshal(payload, &request); err != nil {
 				return nil, rc.ErrOperationProtocol
 			}
-			return json.Marshal(map[string]string{"url": publicURL + "/#session=fixture" + request.Route, "machine": "Fixture computer"})
+			// One screen stands for a host that allows the launcher to frame it.
+			address := publicURL + "/#session=fixture" + request.Route
+			if request.Route == "/framed" {
+				address = publicURL + "/#session=fixture&embed=1"
+			}
+			return json.Marshal(map[string]string{"url": address, "machine": "Fixture computer"})
 		}},
 		{Name: "fixture.read", Scopes: []string{"read"}, Handle: func(_ context.Context, _ rc.DeviceGrant, payload json.RawMessage) (json.RawMessage, error) {
 			if string(payload) != "null" {
@@ -180,7 +185,7 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<!doctype html><title>host interface</title>"))
+		_, _ = w.Write([]byte(`<!doctype html><title>host interface</title><script>if(parent!==window)parent.postMessage({type:"remoteconnect:ready"},"*")</script>`))
 	})
 	mux.HandleFunc(rc.RemoteStreamPath, func(w http.ResponseWriter, r *http.Request) {
 		mu.RLock()
