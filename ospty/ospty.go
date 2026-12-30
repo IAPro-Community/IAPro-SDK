@@ -27,12 +27,16 @@ var (
 
 // Options configures a single PTY-backed subprocess.
 // Env must already be filtered by the host (e.g. via runtime.AllowEnvironment).
+// ExtraFiles specifies additional open files to be inherited by the child on
+// Unix starting at file descriptor 3 (matching os/exec.Cmd.ExtraFiles). Windows
+// rejects non-empty ExtraFiles with errors.ErrUnsupported.
 type Options struct {
-	Args []string
-	Env  []string
-	Dir  string
-	Cols uint16
-	Rows uint16
+	Args       []string
+	Env        []string
+	Dir        string
+	ExtraFiles []*os.File
+	Cols       uint16
+	Rows       uint16
 }
 
 func (o Options) normalizedSize() (cols, rows uint16) {

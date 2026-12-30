@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.0 (2026-12-30)
+
+- Add `ospty.Options.ExtraFiles` to inherit open file descriptors starting at fd 3 on Unix (matching `os/exec.Cmd.ExtraFiles`). Windows rejects non-empty `ExtraFiles` with `errors.ErrUnsupported`.
+- Set `STARTF_USESTDHANDLES` with zeroed standard handles in Windows ConPTY startup info so children never fall back to the parent console.
+
 ## v0.3.0 (2026-12-30)
 
 - Add routing.RankWithScore for host priorities and session load within an eligible quota tier. Existing ranking and balanced rotation remain unchanged.

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestEnvironmentBlock(t *testing.T) {
@@ -81,5 +82,34 @@ func TestConPTYInterrupt(t *testing.T) {
 	var b [1]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil || b[0] != 3 {
 		t.Fatalf("Ctrl+C: %v %v", b, err)
+	}
+}
+
+func TestConPTYStartupInfoSetsUseStdHandles(t *testing.T) {
+	const fakeAttrList = uintptr(0x1234)
+	si := newConPTYStartupInfo(fakeAttrList)
+	if si.StartupInfo.Cb != uint32(unsafe.Sizeof(si)) {
+		t.Fatalf("Cb = %d, want %d", si.StartupInfo.Cb, unsafe.Sizeof(si))
+	}
+	if si.StartupInfo.Flags != startfUseStdHandles {
+		t.Fatalf("Flags = 0x%x, want 0x%x", si.StartupInfo.Flags, startfUseStdHandles)
+	}
+	if si.StartupInfo.StdInput != 0 || si.StartupInfo.StdOutput != 0 || si.StartupInfo.StdErr != 0 {
+		t.Fatalf("expected zeroed standard handles, got in=%v out=%v err=%v", si.StartupInfo.StdInput, si.StartupInfo.StdOutput, si.StartupInfo.StdErr)
+	}
+	if si.AttributeList != fakeAttrList {
+		t.Fatalf("AttributeList = 0x%x, want 0x%x", si.AttributeList, fakeAttrList)
+	}
+}
+
+func TestExtraFilesRejectedOnWindows(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "extra-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	_, err = Start(context.Background(), "cmd.exe", Options{ExtraFiles: []*os.File{f}})
+	if !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("expected ErrUnsupported for ExtraFiles on Windows, got %v", err)
 	}
 }

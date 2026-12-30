@@ -20,6 +20,7 @@ const (
 	createSuspended                   = 0x00000004
 	createUnicodeEnvironment          = 0x00000400
 	extendedStartupInfoPresent        = 0x00080000
+	startfUseStdHandles               = 0x00000100
 	procThreadAttributePseudoConsole  = 0x00020016
 	jobObjectExtendedLimitInformation = 9
 	jobObjectLimitKillOnClose         = 0x00002000
@@ -69,7 +70,21 @@ type windowsSession struct {
 	waitErr  error
 }
 
+func newConPTYStartupInfo(attrList uintptr) startupInfoEx {
+	var si startupInfoEx
+	si.StartupInfo.Cb = uint32(unsafe.Sizeof(si))
+	// ConPTY owns the terminal transport. Setting STARTF_USESTDHANDLES with
+	// zeroed standard handles prevents the child from falling back to a host
+	// console behind the parent.
+	si.StartupInfo.Flags = startfUseStdHandles
+	si.AttributeList = attrList
+	return si
+}
+
 func startPlatform(_ context.Context, path string, opts Options) (Session, error) {
+	if len(opts.ExtraFiles) > 0 {
+		return nil, fmt.Errorf("ospty: ExtraFiles: %w", errors.ErrUnsupported)
+	}
 	env, err := environmentBlock(opts.Env)
 	if err != nil {
 		return nil, err
@@ -152,9 +167,7 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 		_ = syscall.CloseHandle(outRead)
 		return nil, err
 	}
-	var si startupInfoEx
-	si.StartupInfo.Cb = uint32(unsafe.Sizeof(si))
-	si.AttributeList = attrPtr
+	si := newConPTYStartupInfo(attrPtr)
 	var pi syscall.ProcessInformation
 
 	// Start suspended so no child process can spawn before Job Object assignment.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -100,5 +101,30 @@ func TestUnixSignalAndCancel(t *testing.T) {
 				t.Fatalf("after exit: %v", err)
 			}
 		})
+	}
+}
+
+func TestStartPassesExtraFilesToChild(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "inherited")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	sess, err := Start(context.Background(), "/bin/sh", Options{
+		Args:       []string{"-c", "echo inherited >&3"},
+		ExtraFiles: []*os.File{file},
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer sess.Close()
+	if code, err := sess.Wait(); err != nil || code != 0 {
+		t.Fatalf("Wait got (%d, %v)", code, err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || strings.TrimSpace(string(got)) != "inherited" {
+		t.Fatalf("inherited file = %q, %v", got, err)
 	}
 }

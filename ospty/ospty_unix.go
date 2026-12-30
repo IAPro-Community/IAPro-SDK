@@ -34,6 +34,9 @@ func startPlatform(ctx context.Context, path string, opts Options) (Session, err
 	if opts.Env != nil {
 		cmd.Env = opts.Env
 	}
+	if len(opts.ExtraFiles) > 0 {
+		cmd.ExtraFiles = opts.ExtraFiles
+	}
 	return startUnix(cmd, &pty.Winsize{Rows: rows, Cols: cols}, pty.Open)
 }
 
