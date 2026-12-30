@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.0 (unreleased)
+## v0.3.0 (2026-12-30)
 
 - Add routing.RankWithScore for host priorities and session load within an eligible quota tier. Existing ranking and balanced rotation remain unchanged.
 - Add optional `ospty.Signaler` without changing Session. Unix targets the initial process group and Windows writes Ctrl+C to ConPTY.
