@@ -4,6 +4,10 @@ import {createElement as h} from "react";
 import {createRoot} from "react-dom/client";
 import {RemoteMobileLauncher} from "./remote-mobile.js";
 import {mobileLocale} from "./remote-mobile-locales.js";
+import {createInstallOffer} from "./remote-install.js";
+
+// Listening starts with the module: the browser may offer before mounting ends.
+const install=createInstallOffer();
 
 // Machine names only label this device's own list. Storage may be blocked;
 // the list then falls back to the machine identifier.
@@ -38,7 +42,7 @@ export async function mount({config,fragment,loadRuntime}) {
     const standalone=matchMedia("(display-mode: standalone)").matches || navigator.standalone===true;
     const root=createRoot(document.getElementById("root"));
     root.render(h(RemoteMobileLauncher,{controller,productName:config.productName,
-      copy:locale.copy,standalone,
+      copy:locale.copy,standalone,install,
       installForNotifications:!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)}));
     // Poll only local state to observe channel closure, not the registry.
     const timer=setInterval(()=>controller.checkConnection(),2000);

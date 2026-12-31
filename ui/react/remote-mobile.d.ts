@@ -27,4 +27,6 @@ export interface MobileLauncherController {
   cancel():void;
   dispose():void;
 }
-export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;copy?:Record<string,string>;scopeLabels?:Record<string,string>;standalone?:boolean;installForNotifications?:boolean}):ReactElement;
+export function RemoteMobileLauncher(props:{controller:MobileLauncherController;productName:string;copy?:Record<string,string>;scopeLabels?:Record<string,string>;standalone?:boolean;installForNotifications?:boolean;install?:InstallOffer}):ReactElement;
+/** A browser's pending offer to install, shown as a button. */
+export interface InstallOffer {subscribe(listener:()=>void):()=>void;available():boolean;prompt():Promise<void>}

@@ -75,7 +75,8 @@ dd:not(:last-child){margin-bottom:.75rem}
   background:linear-gradient(90deg,var(--line) 40%,var(--action) 50%,var(--line) 60%) 100%/250% 100%;animation:progress 1.4s linear infinite}
 @keyframes progress{to{background-position:0}}
 .iapro-remote-hint{padding:.7rem .9rem;border:1px dashed var(--action-line);border-radius:var(--radius-sm);
-  background:var(--action-soft);font-size:.9rem;color:var(--soft)}
+  background:var(--action-soft);font-size:.9rem;color:var(--soft);display:grid;gap:.6rem}
+.iapro-remote-hint>*{margin:0}
 .iapro-remote-scanner{display:grid;gap:.75rem}
 .iapro-remote-scanner video{display:block;width:100%;max-height:60dvh;border-radius:var(--radius-sm);background:#000;object-fit:cover}
 /* The computer's own interface, under a slim bar. The custom properties follow

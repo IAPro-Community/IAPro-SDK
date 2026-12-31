@@ -28,6 +28,7 @@
     "remote-qr.d.ts",
     "remote-launcher.js",
     "remote-launcher.d.ts",
+    "remote-install.js",
     "remote-mobile.js",
     "remote-mobile.d.ts",
     "remote-mobile-locales.js",

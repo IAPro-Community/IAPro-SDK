@@ -6,6 +6,7 @@ import {defaultCopy} from "./remote-mobile-locales.js";
 
 const empty=Object.freeze({status:"READY",machines:Object.freeze([]),offer:null,code:null,selected:null,pending:false});
 const serverSnapshot=()=>empty;
+const noOffer=Object.freeze({subscribe:()=>()=>{},available:()=>false});
 // States that may mean this device is no longer known by the machine.
 const lost=new Set(["ALREADY_PAIRED","NOT_DISCOVERABLE","RECONCILIATION_REQUIRED","IDENTITY_LOST","SECURITY_ERROR"]);
 // Idle states that are not a problem to solve.
@@ -64,10 +65,18 @@ function Machine({machine,controller,text,forgettable,notifications}) {
       : null);
 }
 
+// Installing: a button where the browser allows it, instructions elsewhere.
+function InstallApp({offer,text,forNotifications}) {
+  const available=useSyncExternalStore(offer.subscribe,offer.available,offer.available);
+  return h("div",{className:"iapro-remote-hint"},
+    h("p",null,forNotifications?text.installNotify:available?text.installOffer:text.installHint),
+    available?button(text.install,()=>void offer.prompt()):null);
+}
+
 // One task per screen: confirm an offer, compare the code, wait, or choose a
 // machine. The controller owns the credential lifecycle and never passes
 // secrets to React.
-export function RemoteMobileLauncher({controller,productName,copy={},scopeLabels={},standalone=false,installForNotifications=false}) {
+export function RemoteMobileLauncher({controller,productName,copy={},scopeLabels={},standalone=false,installForNotifications=false,install=noOffer}) {
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,serverSnapshot);
   const text={...defaultCopy,...copy};
   if(state.view) return h(RemoteSession,{controller,view:state.view,status:state.status,pending:state.pending,text});
@@ -103,7 +112,7 @@ export function RemoteMobileLauncher({controller,productName,copy={},scopeLabels
       h("ul",null,state.machines.map(machine=>h(Machine,{key:machine.id,machine,controller,text,notifications:state.notifications===true,
         forgettable:machine.enrollment==="PENDING"||(lost.has(state.status)&&machine.id===state.selected)})))):null,
     h(AddMachine,{controller,text,first:state.machines.length===0}),
-    standalone?null:h("p",{className:"iapro-remote-hint"},installForNotifications?text.installNotify:text.installHint));
+    standalone?null:h(InstallApp,{offer:install,text,forNotifications:installForNotifications}));
   return h("main",{className:"iapro-remote-launcher","aria-busy":state.pending},
     h("header",null,h("h1",null,productName)),
     h("p",{role:"status","aria-live":"polite","data-tone":problem?"problem":"info"},status),
