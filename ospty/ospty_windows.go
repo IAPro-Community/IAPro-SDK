@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -159,7 +158,15 @@ func startPlatform(_ context.Context, path string, opts Options) (Session, error
 		return nil, err
 	}
 
-	cmdLine, err := syscall.UTF16PtrFromString(buildCommandLine(path, opts.Args))
+	cmdLineStr, err := buildWindowsCommandLine(path, opts.Args, os.Getenv)
+	if err != nil {
+		_ = syscall.CloseHandle(job)
+		_, _, _ = procClosePseudoConsole.Call(hpc)
+		_ = syscall.CloseHandle(inWrite)
+		_ = syscall.CloseHandle(outRead)
+		return nil, err
+	}
+	cmdLine, err := syscall.UTF16PtrFromString(cmdLineStr)
 	if err != nil {
 		_ = syscall.CloseHandle(job)
 		_, _, _ = procClosePseudoConsole.Call(hpc)
@@ -243,15 +250,6 @@ func createKillOnCloseJob() (syscall.Handle, error) {
 		return 0, fmt.Errorf("ospty: SetInformationJobObject: %w", setErr)
 	}
 	return syscall.Handle(handle), nil
-}
-
-func buildCommandLine(path string, args []string) string {
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, syscall.EscapeArg(path))
-	for _, a := range args {
-		parts = append(parts, syscall.EscapeArg(a))
-	}
-	return strings.Join(parts, " ")
 }
 
 func (s *windowsSession) PID() int { return s.pid }

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.0 (2026-12-31)
+
+- Support Windows `.cmd` and `.bat` shell shims in `ospty` via a validated `cmd.exe /d /s /c "..."` wrapper. `COMSPEC`/`ComSpec` and `SystemRoot` must be local drive paths (UNC shares and non-`cmd.exe` launchers are rejected and fail closed).
+
 ## v0.4.0 (2026-12-30)
 
 - Add `ospty.Options.ExtraFiles` to inherit open file descriptors starting at fd 3 on Unix (matching `os/exec.Cmd.ExtraFiles`). Windows rejects non-empty `ExtraFiles` with `errors.ErrUnsupported`.
